@@ -26,10 +26,19 @@
   const EGG_WARN_MS = 16000;
   const EGG_CHANCE = 0.5;
   const DECOR_TEXT = { rock: '/__\\', coral: '\\|/' };
-  // 미역: 두 가닥이 한 칸 간격을 두고 사인 곡선으로 천천히 흔들린다
-  const SEAWEED_H = 4;                      // 줄기 높이 (줄 수)
-  const SEAWEED_GAP = 3;                   // 두 가닥 사이 간격
-  const SEAWEED_PERIOD_MS = 4000;           // 한 번 흔들리는 데 걸리는 시간
+  // 미역: ( 와 ) 를 반 줄씩 겹쳐 쌓은 한 가닥. 두 프레임을 번갈아 흔들린다
+  const SEAWEED_PIECES = 9;                 // 겹쳐 쌓는 글자 수 (약 3.5줄 높이)
+  const SEAWEED_H = 4;                      // 제거 판정용 높이 (격자 줄 수)
+  const SEAWEED_STEP_MS = 700;              // 프레임 전환 간격
+  const ROW_EM = 1.35;                      // #tank 의 line-height 와 같아야 한다
+
+  // 성격별 주 활동층(줄 범위), 세로 속도(줄/초), 목표 높이를 바꾸는 빈도(회/초)
+  const HABITAT = {
+    ACTIVE:  { top: 1, bottom: REST_Y - 1, vSpeed: 4,   retarget: 0.6 },
+    CURIOUS: { top: 2, bottom: REST_Y - 1, vSpeed: 2.5, retarget: 0.35 },
+    LAZY:    { top: 5, bottom: REST_Y - 2, vSpeed: 1,   retarget: 0.1 },
+    SHY:     { top: Math.ceil(ROWS * 0.65), bottom: REST_Y - 1, vSpeed: 1.5, retarget: 0.2 },
+  };
 
   // 좌우반전 매핑 (뒤로 갈 때 스프라이트를 뒤집는다)
   const MIRROR = { '<': '>', '>': '<', '(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{', '/': '\\', '\\': '/' };
@@ -101,19 +110,60 @@
     return f;
   }
 
-  // 성격별로 머무는 높이. SHY는 어항 중간~바닥 위, 나머지는 어항 전체
-  const MID_Y = Math.floor(ROWS / 2);
   function pickSwimY(f) {
-    return f.personality === 'SHY' ? ri(MID_Y, REST_Y - 1) : ri(2, REST_Y - 1);
+    const h = HABITAT[f.personality];
+    return ri(h.top, h.bottom);
   }
 
-  // 가로로 직진하고, 벽에 닿으면 방향을 바꾸고 스프라이트를 뒤집는다.
-  // 세로로는 정해진 높이까지 천천히 올라가거나 내려간다.
+  // 가장 가까운 먹이 (가로 거리 + 세로 거리 가중)
+  function nearestFood(f) {
+    const cx = f.x + fishW(f) / 2;
+    let best = null;
+    let bestD = Infinity;
+    for (const it of state.items) {
+      if (it.kind !== 'food' || it.gone) continue;
+      const d = Math.abs(it.x - cx) + Math.abs(it.y - f.y) * 2;
+      if (d < bestD) { bestD = d; best = it; }
+    }
+    return best;
+  }
+
+  // 먹이가 있으면 먹이를 향해 헤엄친다.
+  // 먹이가 없으면 성격별 주 활동층 안에서 목표 높이를 바꿔 가며 위아래로 오간다.
   function moveFish(f, s) {
-    if (f.swimY === undefined || Math.random() < 0.002) f.swimY = pickSwimY(f);
-    if (f.y !== f.swimY && Math.random() < 0.08) f.y += Math.sign(f.swimY - f.y);
+    const h = HABITAT[f.personality];
     const w = fishW(f);
-    f.x += f.dir * f.speed * PERSONALITY_MULT[f.personality] * s;
+    const cx = f.x + w / 2;
+    const food = nearestFood(f);
+    let targetY;
+    let moveX = true;
+
+    if (food) {
+      targetY = food.y;
+      const dx = food.x + 0.5 - cx;
+      if (Math.abs(dx) > 1) f.dir = dx > 0 ? 1 : -1;
+      else moveX = false; // 먹이 바로 위·아래에 오면 세로로만 움직인다
+    } else {
+      if (f.swimY === undefined || f.swimY < h.top || f.swimY > h.bottom ||
+          Math.random() < h.retarget * s) {
+        f.swimY = pickSwimY(f);
+      }
+      targetY = f.swimY;
+      if (Math.random() < 0.004) f.dir = -f.dir;
+    }
+
+    // 세로 이동: 먹이를 쫓을 때는 조금 더 빠르게
+    const vSpeed = food ? Math.max(h.vSpeed, 2.5) : h.vSpeed;
+    f.vAcc = (f.vAcc || 0) + vSpeed * s;
+    if (f.y !== targetY && f.vAcc >= 1) {
+      f.y += Math.sign(targetY - f.y);
+      f.vAcc = 0;
+    } else if (f.y === targetY) {
+      f.vAcc = 0;
+    }
+    f.y = clamp(f.y, 1, REST_Y);
+
+    if (moveX) f.x += f.dir * f.speed * PERSONALITY_MULT[f.personality] * s;
     if (f.x <= 0) { f.x = 0; f.dir = 1; }
     if (f.x >= COLS - w) { f.x = COLS - w; f.dir = -1; }
   }
@@ -245,8 +295,8 @@
 
   /* ---------- 장식 ---------- */
   function placeSeaweed(col) {
-    const x = clamp(col, 1, COLS - SEAWEED_GAP - 2);
-    if (state.seaweeds.some(s => Math.abs(s.x - x) <= SEAWEED_GAP)) return;
+    const x = clamp(col, 0, COLS - 2);
+    if (state.seaweeds.some(s => Math.abs(s.x - x) < 2)) return;
     state.seaweeds.push({ x });
   }
 
@@ -262,7 +312,7 @@
 
   function removeAt(col, row) {
     const swIdx = state.seaweeds.findIndex(s =>
-      row >= REST_Y - SEAWEED_H + 1 && row <= REST_Y && col >= s.x - 1 && col <= s.x + SEAWEED_GAP + 1);
+      row >= REST_Y - SEAWEED_H + 1 && row <= REST_Y && col >= s.x && col <= s.x + 1);
     if (swIdx >= 0) { state.seaweeds.splice(swIdx, 1); return; }
     const dIdx = state.decor.findIndex(d =>
       row === REST_Y && col >= d.x && col < d.x + d.w);
@@ -301,21 +351,36 @@
     animClock += dt;
   }
 
-  // 미역 한 가닥: 뿌리는 고정, 위로 갈수록 크게 휘어진다.
-  // 아래 칸 대비 오른쪽으로 꺾이면 '/', 왼쪽이면 '\', 그대로면 휜 방향에 따라 ( 또는 )
-  function drawSeaweed(grid, baseX, phase) {
-    const t = (animClock / SEAWEED_PERIOD_MS) * Math.PI * 2 + phase;
-    let prev = 0;
-    for (let r = 0; r < SEAWEED_H; r++) {
-      const k = r / (SEAWEED_H - 1);
-      const off = Math.round(k * 1.3 * Math.sin(t - r * 0.5));
-      let ch;
-      if (off > prev) ch = '/';
-      else if (off < prev) ch = '\\';
-      else ch = r % 2 ? ')' : '(';
-      put(grid, baseX + off, REST_Y - r, ch);
-      prev = off;
+  // 미역은 격자와 별도의 레이어에 그린다. 줄 간격을 좁혀 글자가 겹치므로 굽은 선처럼 보인다.
+  //  프레임 0:  (     프레임 1: )
+  //            )                (
+  //             (               )  ...
+  function seaweedText(frame) {
+    const lines = [];
+    for (let i = 0; i < SEAWEED_PIECES; i++) {
+      lines.push((i + frame) % 2 === 0 ? ' (' : ')');
     }
+    return lines.join('\n');
+  }
+
+  const weedEls = [];
+  function renderWeeds() {
+    const box = $('weeds');
+    while (weedEls.length < state.seaweeds.length) {
+      const el = document.createElement('pre');
+      el.className = 'weed';
+      box.appendChild(el);
+      weedEls.push(el);
+    }
+    while (weedEls.length > state.seaweeds.length) weedEls.pop().remove();
+    const step = Math.floor(animClock / SEAWEED_STEP_MS);
+    state.seaweeds.forEach((sw, i) => {
+      const el = weedEls[i];
+      el.style.left = `${sw.x}ch`;
+      el.style.bottom = `${(ROWS - 1 - REST_Y) * ROW_EM}em`;
+      const txt = seaweedText((step + sw.x) % 2);
+      if (el.textContent !== txt) el.textContent = txt;
+    });
   }
 
   /* ---------- 렌더링 ---------- */
@@ -336,10 +401,6 @@
       grid[FLOOR][x] = x % 2 === 0 ? '.' : ' ';
     }
 
-    for (const sw of state.seaweeds) {
-      drawSeaweed(grid, sw.x, sw.x * 0.7);
-      drawSeaweed(grid, sw.x + SEAWEED_GAP, sw.x * 0.7 + 0.6);
-    }
     for (const d of state.decor) put(grid, d.x, d.y, d.text);
     for (const it of state.items) put(grid, it.x, it.y, it.text);
     for (const f of state.fish) {
@@ -347,6 +408,7 @@
     }
 
     $('tank').textContent = grid.map(r => r.join('')).join('\n');
+    renderWeeds();
   }
 
   /* ---------- 물고기 정보 패널 ---------- */

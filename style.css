@@ -72,13 +72,20 @@ button.active {
 
 .tankWrap { overflow-x: auto; }
 
+/* 어항과 미역 레이어를 겹치기 위한 상자. 글자 크기는 여기서 정한다 */
+.tankBox {
+  position: relative;
+  display: inline-block;
+  font-size: 18px;
+}
+
 /* 격자 좌표 계산을 위해 pre는 내용 너비만큼만 차지하도록 inline-block */
 #tank {
   display: inline-block;
   margin: 0;
   padding: 0;
   font-family: inherit;
-  font-size: 18px;
+  font-size: 1em;
   line-height: 1.35;
   white-space: pre;
   cursor: crosshair;
@@ -126,6 +133,22 @@ button.active {
 
 .empty { color: var(--mute); font-size: 13px; margin: 0; }
 
+/* 미역: ( 와 ) 를 줄 간격을 좁혀 겹쳐 쌓아 굽은 선처럼 보이게 한다 */
+#weeds {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.weed {
+  position: absolute;
+  margin: 0;
+  font-family: inherit;
+  font-size: 1em;
+  line-height: 0.5;
+  white-space: pre;
+}
+
 @media (max-width: 480px) {
-  #tank { font-size: 12px; }
+  .tankBox { font-size: 12px; }
 }
