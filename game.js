@@ -25,12 +25,11 @@
   const EGG_HATCH_MS = 20000;               // 설계 외 임의 값
   const EGG_WARN_MS = 16000;
   const EGG_CHANCE = 0.5;
-  const SEAWEED_FRAMES = {
-    A: [')', '(', ')'],
-    B: [')', ' (', ')'],
-  };
-  const SEAWEED_ORDER = ['A', 'B'];
-  const SEAWEED_STEP_MS = 1500;             // 프레임당 1.5초
+  const DECOR_TEXT = { rock: '/__\\', coral: '\\|/' };
+  // 미역: 두 가닥이 한 칸 간격을 두고 사인 곡선으로 천천히 흔들린다
+  const SEAWEED_H = 4;                      // 줄기 높이 (줄 수)
+  const SEAWEED_GAP = 3;                   // 두 가닥 사이 간격
+  const SEAWEED_PERIOD_MS = 4000;           // 한 번 흔들리는 데 걸리는 시간
 
   // 좌우반전 매핑 (뒤로 갈 때 스프라이트를 뒤집는다)
   const MIRROR = { '<': '>', '>': '<', '(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{', '/': '\\', '\\': '/' };
@@ -55,7 +54,6 @@
   /* ---------- 상태 ---------- */
   let state = newState();
   let tool = null;
-  let animStep = 0;
   let animClock = 0;
 
   function newState() {
@@ -103,8 +101,17 @@
     return f;
   }
 
-  // 직진만 한다. 벽에 닿으면 방향을 바꾸고 스프라이트를 뒤집는다.
+  // 성격별로 머무는 높이. SHY는 어항 중간~바닥 위, 나머지는 어항 전체
+  const MID_Y = Math.floor(ROWS / 2);
+  function pickSwimY(f) {
+    return f.personality === 'SHY' ? ri(MID_Y, REST_Y - 1) : ri(2, REST_Y - 1);
+  }
+
+  // 가로로 직진하고, 벽에 닿으면 방향을 바꾸고 스프라이트를 뒤집는다.
+  // 세로로는 정해진 높이까지 천천히 올라가거나 내려간다.
   function moveFish(f, s) {
+    if (f.swimY === undefined || Math.random() < 0.002) f.swimY = pickSwimY(f);
+    if (f.y !== f.swimY && Math.random() < 0.08) f.y += Math.sign(f.swimY - f.y);
     const w = fishW(f);
     f.x += f.dir * f.speed * PERSONALITY_MULT[f.personality] * s;
     if (f.x <= 0) { f.x = 0; f.dir = 1; }
@@ -238,13 +245,13 @@
 
   /* ---------- 장식 ---------- */
   function placeSeaweed(col) {
-    const x = clamp(col, 0, COLS - 2);
-    if (state.seaweeds.some(s => s.x === x)) return;
+    const x = clamp(col, 1, COLS - SEAWEED_GAP - 2);
+    if (state.seaweeds.some(s => Math.abs(s.x - x) <= SEAWEED_GAP)) return;
     state.seaweeds.push({ x });
   }
 
   function placeDecor(kind, col) {
-    const text = kind === 'rock' ? '[==]' : '*Y*';
+    const text = DECOR_TEXT[kind];
     const w = cellWidth(text);
     const x = clamp(col - Math.floor(w / 2), 0, COLS - w);
     for (const d of state.decor) {
@@ -255,7 +262,7 @@
 
   function removeAt(col, row) {
     const swIdx = state.seaweeds.findIndex(s =>
-      row >= REST_Y - 2 && row <= REST_Y && col >= s.x && col <= s.x + 1);
+      row >= REST_Y - SEAWEED_H + 1 && row <= REST_Y && col >= s.x - 1 && col <= s.x + SEAWEED_GAP + 1);
     if (swIdx >= 0) { state.seaweeds.splice(swIdx, 1); return; }
     const dIdx = state.decor.findIndex(d =>
       row === REST_Y && col >= d.x && col < d.x + d.w);
@@ -292,9 +299,22 @@
     state.items = state.items.filter(i => !i.gone);
 
     animClock += dt;
-    if (animClock >= SEAWEED_STEP_MS) {
-      animClock -= SEAWEED_STEP_MS;
-      animStep++;
+  }
+
+  // 미역 한 가닥: 뿌리는 고정, 위로 갈수록 크게 휘어진다.
+  // 아래 칸 대비 오른쪽으로 꺾이면 '/', 왼쪽이면 '\', 그대로면 휜 방향에 따라 ( 또는 )
+  function drawSeaweed(grid, baseX, phase) {
+    const t = (animClock / SEAWEED_PERIOD_MS) * Math.PI * 2 + phase;
+    let prev = 0;
+    for (let r = 0; r < SEAWEED_H; r++) {
+      const k = r / (SEAWEED_H - 1);
+      const off = Math.round(k * 1.3 * Math.sin(t - r * 0.5));
+      let ch;
+      if (off > prev) ch = '/';
+      else if (off < prev) ch = '\\';
+      else ch = r % 2 ? ')' : '(';
+      put(grid, baseX + off, REST_Y - r, ch);
+      prev = off;
     }
   }
 
@@ -316,9 +336,9 @@
       grid[FLOOR][x] = x % 2 === 0 ? '.' : ' ';
     }
 
-    const frame = SEAWEED_FRAMES[SEAWEED_ORDER[animStep % SEAWEED_ORDER.length]];
     for (const sw of state.seaweeds) {
-      frame.forEach((txt, i) => put(grid, sw.x, REST_Y - 2 + i, txt));
+      drawSeaweed(grid, sw.x, sw.x * 0.7);
+      drawSeaweed(grid, sw.x + SEAWEED_GAP, sw.x * 0.7 + 0.6);
     }
     for (const d of state.decor) put(grid, d.x, d.y, d.text);
     for (const it of state.items) put(grid, it.x, it.y, it.text);
@@ -396,6 +416,14 @@
       const d = JSON.parse(raw);
       if (!d || !Array.isArray(d.fish)) return false;
       state = { ...newState(), ...d };
+      // 예전 저장 데이터의 장식 모양을 새 모양으로 바꾼다
+      for (const dc of state.decor) {
+        if (DECOR_TEXT[dc.kind] && dc.text !== DECOR_TEXT[dc.kind]) {
+          dc.text = DECOR_TEXT[dc.kind];
+          dc.w = cellWidth(dc.text);
+          dc.x = clamp(dc.x, 0, COLS - dc.w);
+        }
+      }
       return true;
     } catch (e) {
       return false;
