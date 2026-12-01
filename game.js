@@ -27,7 +27,7 @@
   const EGG_CHANCE = 0.5;
   // 장식 모양 (위 줄부터). 공백 칸은 비어 있는 칸으로 취급한다
   const DECOR_LINES = {
-    rock: ['  _ ', '/__\\'],
+    rock: [' __ ', '/__\\'],
     coral: ['\\|/'],
   };
   const DECOR_TOP_LIMIT = 3;                // 장식을 이 줄보다 높게 쌓지 않는다
@@ -192,6 +192,7 @@
     if (f.level < MAX_LEVEL && f.exp >= FEED_REQ[f.level - 1]) {
       f.exp = 0;
       f.level++;
+      f.hp = 100; // 레벨업할 때마다 체력 회복
       if (f.level >= 5 && Math.random() < EGG_CHANCE) layEgg(f);
     }
   }
@@ -306,12 +307,14 @@
   }
 
   // 장식이 차지하는 칸 목록 (공백 제외). d.y 는 맨 아래 줄
+  // soft: 맨 아래 줄이 아닌 '_' (돌 뚜껑). 글자 칸의 아래쪽에 그려지므로
+  // 다른 장식이 이 칸에 겹쳐 올라가야 딱 붙어 보인다
   function decorCells(d) {
     const cells = [];
     const h = d.lines.length;
     d.lines.forEach((line, i) => {
       [...line].forEach((ch, j) => {
-        if (ch !== ' ') cells.push({ x: d.x + j, y: d.y - h + 1 + i });
+        if (ch !== ' ') cells.push({ x: d.x + j, y: d.y - h + 1 + i, soft: ch === '_' && i < h - 1 });
       });
     });
     return cells;
@@ -331,11 +334,12 @@
     const sorted = [...state.decor].sort((a, b) => b.y - a.y);
     for (const d of sorted) {
       let y = REST_Y;
-      const fits = yy => decorCells({ ...d, y: yy }).every(c => !occ.has(`${c.x},${c.y}`));
+      // 놓을 장식의 칸이 이미 놓인 장식의 단단한 칸과 겹치지 않는 가장 낮은 위치
+      const fits = yy => decorCells({ ...d, y: yy }).every(c => c.soft || !occ.has(`${c.x},${c.y}`));
       while (y >= DECOR_TOP_LIMIT && !fits(y)) y--;
       if (y < DECOR_TOP_LIMIT) continue; // 너무 높으면 버린다
       d.y = y;
-      for (const c of decorCells(d)) occ.add(`${c.x},${c.y}`);
+      for (const c of decorCells(d)) if (!c.soft) occ.add(`${c.x},${c.y}`);
       placed.push(d);
     }
     state.decor = placed;
