@@ -25,7 +25,12 @@
   const EGG_HATCH_MS = 20000;               // 설계 외 임의 값
   const EGG_WARN_MS = 16000;
   const EGG_CHANCE = 0.5;
-  const DECOR_TEXT = { rock: '/__\\', coral: '\\|/' };
+  // 장식 모양 (위 줄부터). 공백 칸은 비어 있는 칸으로 취급한다
+  const DECOR_LINES = {
+    rock: ['  _ ', '/__\\'],
+    coral: ['\\|/'],
+  };
+  const DECOR_TOP_LIMIT = 3;                // 장식을 이 줄보다 높게 쌓지 않는다
   // 미역: ( 와 ) 를 반 줄씩 겹쳐 쌓은 한 가닥. 두 프레임을 번갈아 흔들린다
   const SEAWEED_PIECES = 9;                 // 겹쳐 쌓는 글자 수 (약 3.5줄 높이)
   const SEAWEED_H = 4;                      // 제거 판정용 높이 (격자 줄 수)
@@ -220,7 +225,7 @@
   // 아래로 떨어뜨리고, 바닥이나 장식물 · 쌓인 물건 위에 안착시킨다
   function settleItems(s) {
     const occ = new Set();
-    for (const d of state.decor) for (let i = 0; i < d.w; i++) occ.add(`${d.x + i},${REST_Y}`);
+    for (const d of state.decor) for (const c of decorCells(d)) occ.add(`${c.x},${c.y}`);
     const blockedAt = (x, y, w) => {
       for (let i = 0; i < w; i++) if (occ.has(`${x + i},${y}`)) return true;
       return false;
@@ -300,23 +305,62 @@
     state.seaweeds.push({ x });
   }
 
-  function placeDecor(kind, col) {
-    const text = DECOR_TEXT[kind];
-    const w = cellWidth(text);
-    const x = clamp(col - Math.floor(w / 2), 0, COLS - w);
-    for (const d of state.decor) {
-      if (x < d.x + d.w && d.x < x + w) return;
+  // 장식이 차지하는 칸 목록 (공백 제외). d.y 는 맨 아래 줄
+  function decorCells(d) {
+    const cells = [];
+    const h = d.lines.length;
+    d.lines.forEach((line, i) => {
+      [...line].forEach((ch, j) => {
+        if (ch !== ' ') cells.push({ x: d.x + j, y: d.y - h + 1 + i });
+      });
+    });
+    return cells;
+  }
+
+  function makeDecor(kind, x) {
+    const lines = DECOR_LINES[kind];
+    const w = Math.max(...lines.map(cellWidth));
+    return { kind, x: clamp(x, 0, COLS - w), y: REST_Y, lines, w };
+  }
+
+  // 아래쪽 장식부터 차례로 내려놓아, 바닥이나 다른 장식 위에 쌓이게 한다.
+  // 장식을 지우면 위에 있던 장식도 다시 내려앉는다.
+  function settleDecor() {
+    const occ = new Set();
+    const placed = [];
+    const sorted = [...state.decor].sort((a, b) => b.y - a.y);
+    for (const d of sorted) {
+      let y = REST_Y;
+      const fits = yy => decorCells({ ...d, y: yy }).every(c => !occ.has(`${c.x},${c.y}`));
+      while (y >= DECOR_TOP_LIMIT && !fits(y)) y--;
+      if (y < DECOR_TOP_LIMIT) continue; // 너무 높으면 버린다
+      d.y = y;
+      for (const c of decorCells(d)) occ.add(`${c.x},${c.y}`);
+      placed.push(d);
     }
-    state.decor.push({ kind, x, y: REST_Y, text, w });
+    state.decor = placed;
+  }
+
+  function placeDecor(kind, col) {
+    const lines = DECOR_LINES[kind];
+    const w = Math.max(...lines.map(cellWidth));
+    const d = makeDecor(kind, col - Math.floor(w / 2));
+    d.y = -99; // 정렬상 맨 마지막(가장 위)으로 내려놓는다
+    state.decor.push(d);
+    settleDecor();
   }
 
   function removeAt(col, row) {
     const swIdx = state.seaweeds.findIndex(s =>
       row >= REST_Y - SEAWEED_H + 1 && row <= REST_Y && col >= s.x && col <= s.x + 1);
     if (swIdx >= 0) { state.seaweeds.splice(swIdx, 1); return; }
+    // 클릭한 칸이 장식의 범위(뚜껑 포함 사각형) 안이면 제거
     const dIdx = state.decor.findIndex(d =>
-      row === REST_Y && col >= d.x && col < d.x + d.w);
-    if (dIdx >= 0) state.decor.splice(dIdx, 1);
+      col >= d.x && col < d.x + d.w && row <= d.y && row > d.y - d.lines.length);
+    if (dIdx >= 0) {
+      state.decor.splice(dIdx, 1);
+      settleDecor();
+    }
   }
 
   /* ---------- 시뮬레이션 ---------- */
@@ -398,10 +442,17 @@
     for (let y = 0; y < ROWS; y++) grid.push(Array(COLS).fill(' '));
     for (let x = 0; x < COLS; x++) {
       grid[0][x] = '~';
-      grid[FLOOR][x] = x % 2 === 0 ? '.' : ' ';
+      grid[FLOOR][x] = '_';
     }
 
-    for (const d of state.decor) put(grid, d.x, d.y, d.text);
+    for (const d of state.decor) {
+      const h = d.lines.length;
+      d.lines.forEach((line, i) => {
+        [...line].forEach((ch, j) => {
+          if (ch !== ' ') put(grid, d.x + j, d.y - h + 1 + i, ch);
+        });
+      });
+    }
     for (const it of state.items) put(grid, it.x, it.y, it.text);
     for (const f of state.fish) {
       put(grid, Math.round(f.x), f.y, fishText(f));
@@ -478,14 +529,11 @@
       const d = JSON.parse(raw);
       if (!d || !Array.isArray(d.fish)) return false;
       state = { ...newState(), ...d };
-      // 예전 저장 데이터의 장식 모양을 새 모양으로 바꾼다
-      for (const dc of state.decor) {
-        if (DECOR_TEXT[dc.kind] && dc.text !== DECOR_TEXT[dc.kind]) {
-          dc.text = DECOR_TEXT[dc.kind];
-          dc.w = cellWidth(dc.text);
-          dc.x = clamp(dc.x, 0, COLS - dc.w);
-        }
-      }
+      // 예전 저장 데이터의 장식을 현재 모양으로 바꾸고 다시 쌓는다
+      state.decor = state.decor
+        .filter(dc => DECOR_LINES[dc.kind])
+        .map(dc => ({ ...makeDecor(dc.kind, dc.x), y: typeof dc.y === 'number' ? dc.y : REST_Y }));
+      settleDecor();
       return true;
     } catch (e) {
       return false;
@@ -555,8 +603,26 @@
       render();
     });
 
+    // window.confirm 은 앱 내장 브라우저 등에서 막혀 항상 취소되므로
+    // 버튼을 한 번 더 눌러 확인하는 방식으로 처리한다
+    let resetArmed = null;
     $('resetBtn').addEventListener('click', () => {
-      if (window.confirm('어항을 초기화할까요? 모든 물고기와 장식이 사라집니다.')) resetAll();
+      const btn = $('resetBtn');
+      if (resetArmed) {
+        clearTimeout(resetArmed);
+        resetArmed = null;
+        btn.textContent = 'RESET';
+        btn.classList.remove('active');
+        resetAll();
+        return;
+      }
+      btn.textContent = 'RESET? (한 번 더)';
+      btn.classList.add('active');
+      resetArmed = setTimeout(() => {
+        resetArmed = null;
+        btn.textContent = 'RESET';
+        btn.classList.remove('active');
+      }, 3000);
     });
 
     $('themeBtn').addEventListener('click', () => {
