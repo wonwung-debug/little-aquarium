@@ -1,0 +1,131 @@
+:root {
+  --fg: #000;
+  --bg: #fff;
+  --line: #000;
+  --mute: #555;
+}
+
+body.dark {
+  --fg: #fff;
+  --bg: #000;
+  --line: #fff;
+  --mute: #aaa;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: "D2Coding", "Consolas", "Menlo", "Courier New", monospace;
+}
+
+#app {
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.panel {
+  border: 2px solid var(--line);
+  padding: 12px;
+}
+
+.top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+h1 { margin: 0; font-size: 20px; letter-spacing: 2px; }
+h2 { margin: 0 0 8px; font-size: 14px; letter-spacing: 1px; }
+
+button {
+  font: inherit;
+  background: var(--bg);
+  color: var(--fg);
+  border: 2px solid var(--line);
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+button:hover,
+button.active {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.label { font-size: 12px; margin-right: 4px; }
+.hint { margin: 4px 0 0; font-size: 12px; color: var(--mute); }
+
+.tankWrap { overflow-x: auto; }
+
+/* 격자 좌표 계산을 위해 pre는 내용 너비만큼만 차지하도록 inline-block */
+#tank {
+  display: inline-block;
+  margin: 0;
+  padding: 0;
+  font-family: inherit;
+  font-size: 18px;
+  line-height: 1.35;
+  white-space: pre;
+  cursor: crosshair;
+  user-select: none;
+}
+
+.info { max-height: 340px; overflow-y: auto; }
+
+#fishList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+}
+
+.card {
+  border: 1px solid var(--line);
+  padding: 8px;
+  font-size: 13px;
+}
+
+.cardTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.nameInput {
+  font: inherit;
+  width: 120px;
+  padding: 2px 4px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+.sprite { font-size: 16px; white-space: pre; }
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.empty { color: var(--mute); font-size: 13px; margin: 0; }
+
+@media (max-width: 480px) {
+  #tank { font-size: 12px; }
+}

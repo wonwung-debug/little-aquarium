@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LITTLE AQUARIUM</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="app">
+    <header class="panel top">
+      <h1>LITTLE AQUARIUM</h1>
+      <button id="themeBtn" type="button">LIGHT / DARK</button>
+    </header>
+
+    <section class="panel">
+      <div class="row">
+        <button id="addFishBtn" type="button">ADD FISH</button>
+        <button id="cleanBtn" type="button">CLEAN</button>
+        <button id="feedBtn" type="button">FEED</button>
+        <button id="resetBtn" type="button">RESET</button>
+      </div>
+      <div class="row">
+        <span class="label">DECORATION</span>
+        <button class="tool" data-tool="plant" type="button">PLANT</button>
+        <button class="tool" data-tool="rock" type="button">ROCK</button>
+        <button class="tool" data-tool="coral" type="button">CORAL</button>
+        <button class="tool" data-tool="remove" type="button">REMOVE</button>
+      </div>
+      <p class="hint" id="hint">장식을 고른 뒤 어항을 클릭하세요.</p>
+    </section>
+
+    <section class="panel tankWrap">
+      <pre id="tank" aria-label="aquarium"></pre>
+    </section>
+
+    <section class="panel info">
+      <h2>FISH INFORMATION</h2>
+      <div id="fishList"></div>
+    </section>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>
