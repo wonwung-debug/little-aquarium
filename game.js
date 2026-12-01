@@ -4,7 +4,8 @@
   /* ---------- 설정 ---------- */
   const COLS = 48;
   const ROWS = 14;
-  const FLOOR = ROWS - 1;        // 모래 줄 (고정)
+  const FLOOR = ROWS - 1;        // 모래 줄 (고정, 화면에는 그리지 않음)
+  const VIEW_ROWS = FLOOR;       // 화면에 보이는 줄 수 (0 ~ REST_Y)
   const REST_Y = FLOOR - 1;      // 물건이 안착하는 줄
   const TICK_MS = 100;
   const SAVE_KEY = 'little-aquarium-v1';
@@ -354,9 +355,24 @@
     settleDecor();
   }
 
+  // 미역 뿌리가 놓이는 줄: 그 두 칸 아래에 있는 가장 높은 장식 위.
+  // 돌 뚜껑('_')은 겹쳐 올라갈 수 있는 칸이라 뚜껑 줄에 뿌리를 둔다.
+  // 장식이 바뀌면 자동으로 따라 내려간다.
+  function seaweedBase(x) {
+    let top = REST_Y + 1;
+    for (const d of state.decor) {
+      for (const c of decorCells(d)) {
+        if (!c.soft && (c.x === x || c.x === x + 1)) top = Math.min(top, c.y);
+      }
+    }
+    return top - 1;
+  }
+
   function removeAt(col, row) {
-    const swIdx = state.seaweeds.findIndex(s =>
-      row >= REST_Y - SEAWEED_H + 1 && row <= REST_Y && col >= s.x && col <= s.x + 1);
+    const swIdx = state.seaweeds.findIndex(s => {
+      const base = seaweedBase(s.x);
+      return row >= base - SEAWEED_H + 1 && row <= base && col >= s.x && col <= s.x + 1;
+    });
     if (swIdx >= 0) { state.seaweeds.splice(swIdx, 1); return; }
     // 클릭한 칸이 장식의 범위(뚜껑 포함 사각형) 안이면 제거
     const dIdx = state.decor.findIndex(d =>
@@ -425,7 +441,7 @@
     state.seaweeds.forEach((sw, i) => {
       const el = weedEls[i];
       el.style.left = `${sw.x}ch`;
-      el.style.bottom = `${(ROWS - 1 - REST_Y) * ROW_EM}em`;
+      el.style.bottom = `${(REST_Y - seaweedBase(sw.x)) * ROW_EM}em`;
       const txt = seaweedText((step + sw.x) % 2);
       if (el.textContent !== txt) el.textContent = txt;
     });
@@ -444,10 +460,7 @@
   function render() {
     const grid = [];
     for (let y = 0; y < ROWS; y++) grid.push(Array(COLS).fill(' '));
-    for (let x = 0; x < COLS; x++) {
-      grid[0][x] = '~';
-      grid[FLOOR][x] = '_';
-    }
+    for (let x = 0; x < COLS; x++) grid[0][x] = '~';
 
     for (const d of state.decor) {
       const h = d.lines.length;
@@ -462,7 +475,10 @@
       put(grid, Math.round(f.x), f.y, fishText(f));
     }
 
-    $('tank').textContent = grid.map(r => r.join('')).join('\n');
+    // 바닥: '_' 는 칸 아래쪽에 그려지므로, 물건이 놓이는 줄(REST_Y)의 빈 칸에 그리면
+    // 장식이 바닥 선 바로 위에 붙어 보인다. 그 아래 줄은 화면에 내보내지 않는다.
+    for (let x = 0; x < COLS; x++) if (grid[REST_Y][x] === ' ') grid[REST_Y][x] = '_';
+    $('tank').textContent = grid.slice(0, VIEW_ROWS).map(r => r.join('')).join('\n');
     renderWeeds();
   }
 
@@ -577,8 +593,8 @@
       if (!tool) return;
       const r = $('tank').getBoundingClientRect();
       const col = Math.floor((e.clientX - r.left) / (r.width / COLS));
-      const row = Math.floor((e.clientY - r.top) / (r.height / ROWS));
-      if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return;
+      const row = Math.floor((e.clientY - r.top) / (r.height / VIEW_ROWS));
+      if (col < 0 || col >= COLS || row < 0 || row >= VIEW_ROWS) return;
       if (tool === 'plant') placeSeaweed(col);
       else if (tool === 'rock') placeDecor('rock', col);
       else if (tool === 'coral') placeDecor('coral', col);
