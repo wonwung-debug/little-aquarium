@@ -25,7 +25,7 @@
   const CORPSE_HIT_COOLDOWN = 2000;
   const EGG_HATCH_MS = 20000;               // 설계 외 임의 값
   const EGG_WARN_MS = 16000;
-  const EGG_CHANCE = 0.5;
+  const BREED_LEVEL = 5;                    // 이 레벨 이상이면 번식 가능
   // 장식 모양 (위 줄부터). 공백 칸은 비어 있는 칸으로 취급한다
   const DECOR_LINES = {
     rock: [' __ ', '/__\\'],
@@ -78,22 +78,30 @@
   /* ---------- 물고기 ---------- */
   // 왼쪽을 보는 기본 모양: <눈 + 몸통×레벨 + 꼬리
   // dir > 0 (오른쪽으로 이동) 이면 좌우반전
-  function fishText(f, dead = false) {
-    const base = '<' + (dead ? 'x' : f.eye) + f.body.repeat(f.level) + f.tail;
+  // 죽으면 눈은 x, 몸통은 - 로 바뀐다
+  function fishText(f) {
+    const base = f.dead
+      ? '<x' + '-'.repeat(f.level) + f.tail
+      : '<' + f.eye + f.body.repeat(f.level) + f.tail;
     return f.dir < 0 ? base : mirror(base);
   }
   const fishW = f => cellWidth(fishText(f));
+  const living = () => state.fish.filter(f => !f.dead);
 
-  // 알에서 부화할 때만 호출된다
-  function makeFish(x, y) {
-    const used = new Set(state.fish.map(f => f.sig));
+  // 알에서 부화할 때만 호출된다. genes 가 있으면(번식 알) 그 외형을 그대로 쓴다
+  function makeFish(x, y, genes) {
     let a = null;
-    for (let i = 0; i < 500 && !a; i++) {
-      const eye = pick(EYES);
-      const body = pick(BODY_CHARS);
-      const tail = pick(TAILS);
-      const sig = eye + body + tail;
-      if (!used.has(sig)) a = { eye, body, tail, sig };
+    if (genes) {
+      a = { ...genes, sig: genes.eye + genes.body + genes.tail };
+    } else {
+      const used = new Set(living().map(f => f.sig));
+      for (let i = 0; i < 500 && !a; i++) {
+        const eye = pick(EYES);
+        const body = pick(BODY_CHARS);
+        const tail = pick(TAILS);
+        const sig = eye + body + tail;
+        if (!used.has(sig)) a = { eye, body, tail, sig };
+      }
     }
     if (!a) return null;
     const f = {
@@ -194,24 +202,37 @@
       f.exp = 0;
       f.level++;
       f.hp = 100; // 레벨업할 때마다 체력 회복
-      if (f.level >= 5 && Math.random() < EGG_CHANCE) layEgg(f);
     }
   }
 
+  // 죽은 물고기는 목록에 남겨 상태창에 DEAD 로 표시하고, 시체는 떨어지는 물건이 된다.
+  // CLEAN 으로 시체를 치우면 목록에서도 사라진다.
   function killFish(f) {
-    state.fish = state.fish.filter(x => x !== f);
-    const corpse = makeItem('corpse', Math.round(f.x), f.y, fishText(f, true), 1.5);
+    f.dead = true;
+    f.hp = 0;
+    f.breedPick = false;
+    const corpse = makeItem('corpse', Math.round(f.x), f.y, fishText(f), 1.5);
+    corpse.fid = f.id;
     state.items.push(corpse);
+  }
+
+  /* ---------- 번식 ---------- */
+  const canBreed = f => !f.dead && f.level >= BREED_LEVEL;
+
+  // 두 부모에게서 눈·몸통·꼬리를 하나씩 물려받은 알을 두 부모 사이에 바로 낳는다
+  function breed(a, b) {
+    const from = () => (Math.random() < 0.5 ? a : b);
+    const genes = { eye: from().eye, body: from().body, tail: from().tail };
+    const x = (a.x + fishW(a) / 2 + b.x + fishW(b) / 2) / 2 - 2;
+    const y = Math.min(a.y, b.y);
+    const egg = makeItem('egg', clamp(x, 0, COLS - 5), y, '(EGG)', 2);
+    egg.genes = genes;
+    state.items.push(egg);
   }
 
   /* ---------- 떨어지는 물건 (배설물, 먹이, 알, 시체) ---------- */
   function makeItem(kind, x, y, text, fall) {
     return { id: state.nextId++, kind, x: Math.round(x), y: Math.round(y), text, fall, acc: 0, age: 0 };
-  }
-
-  function layEgg(f) {
-    const w = fishW(f);
-    state.items.push(makeItem('egg', f.x + w / 2 - 2, f.y, '(EGG)', 2));
   }
 
   // 똥은 꼬리 쪽에서 생성되며 숫자 한 글자만 쓴다
@@ -250,7 +271,7 @@
 
   // 배설물 · 시체 충돌과 알 부화
   function hazards(dt) {
-    const fishRects = state.fish.map(f => ({ f, x: Math.round(f.x), y: f.y, w: fishW(f) }));
+    const fishRects = living().map(f => ({ f, x: Math.round(f.x), y: f.y, w: fishW(f) }));
 
     for (const it of state.items) {
       if (it.gone) continue;
@@ -292,7 +313,7 @@
       it.age += dt;
       if (it.age >= EGG_HATCH_MS) {
         it.gone = true;
-        const nf = makeFish(it.x, it.y);
+        const nf = makeFish(it.x, it.y, it.genes);
         if (nf) state.fish.push(nf);
       } else if (it.age >= EGG_WARN_MS) {
         it.text = '<O>';
@@ -388,16 +409,16 @@
     const dt = TICK_MS;
     const s = dt / 1000;
 
-    for (const f of state.fish) {
+    for (const f of living()) {
       f.hurtCd = Math.max(0, f.hurtCd - dt);
       moveFish(f, s);
     }
-    for (const f of state.fish) tryEat(f);
+    for (const f of living()) tryEat(f);
 
     settleItems(s);
     hazards(dt);
 
-    for (const f of state.fish) {
+    for (const f of living()) {
       f.hunger = Math.max(0, f.hunger - HUNGER_DECAY_PER_SEC * s);
       f.poopTimer -= dt;
       if (f.poopTimer <= 0) {
@@ -406,7 +427,7 @@
       }
     }
 
-    for (const f of [...state.fish]) {
+    for (const f of living()) {
       if (f.hp <= 0 || f.hunger <= 0) killFish(f);
     }
 
@@ -471,7 +492,7 @@
       });
     }
     for (const it of state.items) put(grid, it.x, it.y, it.text);
-    for (const f of state.fish) {
+    for (const f of living()) {
       put(grid, Math.round(f.x), f.y, fishText(f));
     }
 
@@ -491,7 +512,14 @@
     el.innerHTML = `
       <div class="cardTop"><input class="nameInput" maxlength="12"><span class="sprite"></span></div>
       <div class="stats"><span class="lv"></span><span class="hp"></span><span class="hunger"></span></div>
-      <div class="stats"><span class="speed"></span><span class="pers"></span></div>`;
+      <div class="stats"><span class="speed"></span><span class="pers"></span></div>
+      <button class="breedPick" type="button">번식 선택</button>`;
+    el.querySelector('.breedPick').addEventListener('click', () => {
+      if (!canBreed(f)) return;
+      f.breedPick = !f.breedPick;
+      updateBreedHint();
+      renderInfo();
+    });
     const input = el.querySelector('.nameInput');
     input.addEventListener('change', () => {
       f.name = input.value.trim() || f.name;
@@ -504,7 +532,12 @@
   function updateCard(el, f) {
     el.querySelector('.sprite').textContent = fishText(f);
     el.querySelector('.lv').textContent = `LV.${f.level}${f.level === MAX_LEVEL ? ' (MAX)' : ''}`;
-    el.querySelector('.hp').textContent = `HP ${Math.max(0, Math.round(f.hp))}`;
+    el.classList.toggle('dead', !!f.dead);
+    el.querySelector('.hp').textContent = f.dead ? 'HP: DEAD' : `HP ${Math.max(0, Math.round(f.hp))}`;
+    const pickBtn = el.querySelector('.breedPick');
+    pickBtn.hidden = !canBreed(f);
+    pickBtn.classList.toggle('active', !!f.breedPick);
+    pickBtn.textContent = f.breedPick ? '번식 선택됨' : '번식 선택';
     el.querySelector('.hunger').textContent = `HUNGER ${Math.round(f.hunger)}`;
     el.querySelector('.speed').textContent = `SPEED: ${(f.speed * PERSONALITY_MULT[f.personality]).toFixed(1)}`;
     el.querySelector('.pers').textContent = `PERSONALITY: ${f.personality}`;
@@ -533,6 +566,19 @@
       }
       updateCard(el, f);
     }
+  }
+
+  // 번식 안내 문구. warn 이면 BREED 를 눌렀는데 조건이 안 맞은 경우
+  function updateBreedHint(warn = false) {
+    const ready = living().filter(canBreed);
+    const picked = ready.filter(f => f.breedPick).length;
+    let msg;
+    if (ready.length < 2) msg = `번식하려면 Lv.${BREED_LEVEL} 이상 물고기가 2마리 필요합니다.`;
+    else if (picked === 2) msg = '2마리를 골랐습니다. BREED를 누르면 알을 낳습니다.';
+    else if (picked > 2) msg = '번식할 물고기는 2마리만 골라 주세요.';
+    else msg = `상태창에서 번식할 물고기 2마리를 고르세요. (${picked}/2)`;
+    $('breedHint').textContent = msg;
+    $('breedHint').classList.toggle('warn', warn);
   }
 
   /* ---------- 저장 / 불러오기 ---------- */
@@ -611,10 +657,26 @@
     });
 
     $('cleanBtn').addEventListener('click', () => {
-      // 배설물과 시체를 모두 제거
+      // 배설물과 시체를 모두 제거하고, 죽은 물고기는 상태창에서도 지운다
       state.items = state.items.filter(i => i.kind !== 'poop' && i.kind !== 'corpse');
+      state.fish = living();
       save();
       render();
+      renderInfo();
+    });
+
+    $('breedBtn').addEventListener('click', () => {
+      const picked = living().filter(f => f.breedPick && canBreed(f));
+      if (picked.length !== 2) {
+        updateBreedHint(true);
+        return;
+      }
+      breed(picked[0], picked[1]);
+      picked.forEach(f => { f.breedPick = false; });
+      updateBreedHint();
+      save();
+      render();
+      renderInfo();
     });
 
     $('feedBtn').addEventListener('click', () => {
@@ -666,7 +728,8 @@
     renderInfo();
 
     setInterval(() => { tick(); render(); }, TICK_MS);
-    setInterval(renderInfo, 500);
+    updateBreedHint();
+    setInterval(() => { renderInfo(); updateBreedHint($('breedHint').classList.contains('warn')); }, 500);
     setInterval(save, 3000);
   }
 

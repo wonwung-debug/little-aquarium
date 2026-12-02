@@ -131,6 +131,10 @@ button.active {
   margin-top: 4px;
 }
 
+.breedPick { margin-top: 6px; padding: 2px 8px; font-size: 12px; }
+.card.dead { opacity: 0.55; border-style: dashed; }
+.hint.warn { color: var(--fg); font-weight: bold; }
+
 .empty { color: var(--mute); font-size: 13px; margin: 0; }
 
 /* 미역: ( 와 ) 를 줄 간격을 좁혀 겹쳐 쌓아 굽은 선처럼 보이게 한다 */
