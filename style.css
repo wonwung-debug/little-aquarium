@@ -131,6 +131,22 @@ button.active {
   margin-top: 4px;
 }
 
+.addMenu {
+  border: 1px dashed var(--line);
+  padding: 8px 8px 0;
+  margin-bottom: 8px;
+}
+.addMenu .hint { margin: 0 0 8px; }
+#msg:empty { display: none; }
+
+/* 관상 모드: 막힌 버튼은 흐리게 */
+body.viewMode .blockInView { opacity: 0.35; cursor: not-allowed; }
+body.viewMode .blockInView:hover { background: var(--bg); color: var(--fg); }
+
+.lvCtl { display: none; gap: 4px; align-items: center; margin-top: 6px; font-size: 12px; }
+body.viewMode .card:not(.dead) .lvCtl { display: flex; }
+.lvCtl button { padding: 0 8px; font-size: 12px; }
+
 .breedPick { margin-top: 6px; padding: 2px 8px; font-size: 12px; }
 .card.dead { opacity: 0.55; border-style: dashed; }
 .hint.warn { color: var(--fg); font-weight: bold; }

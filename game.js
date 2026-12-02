@@ -148,7 +148,7 @@
     const h = HABITAT[f.personality];
     const w = fishW(f);
     const cx = f.x + w / 2;
-    const food = nearestFood(f);
+    const food = state.viewMode ? null : nearestFood(f); // 관상 모드에서는 먹이를 쫓지 않는다
     let targetY;
     let moveX = true;
 
@@ -413,9 +413,15 @@
       f.hurtCd = Math.max(0, f.hurtCd - dt);
       moveFish(f, s);
     }
-    for (const f of living()) tryEat(f);
-
     settleItems(s);
+
+    // 관상 모드: 이동과 미역·낙하만 진행하고, 먹기·충돌·배고픔·배설물·알 부화·사망은 멈춘다
+    if (state.viewMode) {
+      animClock += dt;
+      return;
+    }
+
+    for (const f of living()) tryEat(f);
     hazards(dt);
 
     for (const f of living()) {
@@ -513,7 +519,21 @@
       <div class="cardTop"><input class="nameInput" maxlength="12"><span class="sprite"></span></div>
       <div class="stats"><span class="lv"></span><span class="hp"></span><span class="hunger"></span></div>
       <div class="stats"><span class="speed"></span><span class="pers"></span></div>
-      <button class="breedPick" type="button">번식 선택</button>`;
+      <button class="breedPick" type="button">번식 선택</button>
+      <div class="lvCtl">레벨 설정 <button class="lvDown" type="button">−</button><button class="lvUp" type="button">+</button></div>`;
+    // 관상 모드 전용 레벨 조절 (웹 베타는 코인 무한이라 해금·비용 없이 사용)
+    const setLevel = d => {
+      if (!state.viewMode || f.dead) return;
+      f.level = clamp(f.level + d, 1, MAX_LEVEL);
+      f.exp = 0;
+      f.x = clamp(f.x, 0, COLS - fishW(f));
+      if (!canBreed(f)) f.breedPick = false;
+      save();
+      render();
+      renderInfo();
+    };
+    el.querySelector('.lvDown').addEventListener('click', () => setLevel(-1));
+    el.querySelector('.lvUp').addEventListener('click', () => setLevel(1));
     el.querySelector('.breedPick').addEventListener('click', () => {
       if (!canBreed(f)) return;
       f.breedPick = !f.breedPick;
@@ -608,6 +628,7 @@
 
   function resetAll() {
     state = newState();
+    applyViewMode(); // 초기화하면 관상 모드도 꺼진다
     infoCards.clear();
     $('fishList').innerHTML = '';
     save();
@@ -616,8 +637,31 @@
   }
 
   /* ---------- 이벤트 ---------- */
-  function setTool(name) {
-    tool = tool === name ? null : name;
+  /* ---------- 관상 모드 ---------- */
+  let msgTimer = null;
+  function showMsg(text) {
+    $('msg').textContent = text;
+    clearTimeout(msgTimer);
+    msgTimer = setTimeout(() => { $('msg').textContent = ''; }, 2500);
+  }
+
+  // 관상 모드에서 막힌 기능이면 안내하고 true
+  function blockedInView() {
+    if (!state.viewMode) return false;
+    showMsg('관상 모드에서는 사용할 수 없습니다. 관상 모드를 끄면 다시 쓸 수 있어요.');
+    return true;
+  }
+
+  function applyViewMode() {
+    document.body.classList.toggle('viewMode', !!state.viewMode);
+    $('viewBtn').classList.toggle('active', !!state.viewMode);
+    $('viewBtn').textContent = state.viewMode ? '관상 모드 ON' : '관상 모드';
+    if (state.viewMode) showMsg('관상 모드: 시간이 멈추고 물고기는 헤엄만 칩니다. 상태창에서 레벨을 조절할 수 있어요.');
+  }
+
+  function setTool(name, force = false) {
+    if (!force && name && blockedInView()) return;
+    tool = force ? name : (tool === name ? null : name);
     document.querySelectorAll('.tool').forEach(b => {
       b.classList.toggle('active', b.dataset.tool === tool);
     });
@@ -636,7 +680,7 @@
     });
 
     $('tank').addEventListener('click', e => {
-      if (!tool) return;
+      if (!tool || blockedInView()) return;
       const r = $('tank').getBoundingClientRect();
       const col = Math.floor((e.clientX - r.left) / (r.width / COLS));
       const row = Math.floor((e.clientY - r.top) / (r.height / VIEW_ROWS));
@@ -649,14 +693,37 @@
       render();
     });
 
+    // ADD FISH: 랜덤 알 / 번식 중에서 고르는 메뉴를 연다
     $('addFishBtn').addEventListener('click', () => {
+      if (blockedInView()) return;
+      const menu = $('addMenu');
+      menu.hidden = !menu.hidden;
+      $('addFishBtn').classList.toggle('active', !menu.hidden);
+      updateBreedHint();
+    });
+
+    $('randomEggBtn').addEventListener('click', () => {
+      if (blockedInView()) return;
       // 알이 위에서 떨어지고, 바닥에 안착한 뒤 부화하면 물고기가 된다
       state.items.push(makeItem('egg', ri(0, COLS - 5), 1, '(EGG)', 2));
       save();
       render();
     });
 
+    $('viewBtn').addEventListener('click', () => {
+      state.viewMode = !state.viewMode;
+      if (state.viewMode) {
+        setTool(null, true);
+        $('addMenu').hidden = true;
+        $('addFishBtn').classList.remove('active');
+      }
+      applyViewMode();
+      save();
+      renderInfo();
+    });
+
     $('cleanBtn').addEventListener('click', () => {
+      if (blockedInView()) return;
       // 배설물과 시체를 모두 제거하고, 죽은 물고기는 상태창에서도 지운다
       state.items = state.items.filter(i => i.kind !== 'poop' && i.kind !== 'corpse');
       state.fish = living();
@@ -666,6 +733,7 @@
     });
 
     $('breedBtn').addEventListener('click', () => {
+      if (blockedInView()) return;
       const picked = living().filter(f => f.breedPick && canBreed(f));
       if (picked.length !== 2) {
         updateBreedHint(true);
@@ -680,6 +748,7 @@
     });
 
     $('feedBtn').addEventListener('click', () => {
+      if (blockedInView()) return;
       state.items.push(makeItem('food', ri(0, COLS - 1), 1, '.', 2.5));
       save();
       render();
@@ -724,6 +793,8 @@
 
     load(); // 처음에는 빈 어항으로 시작한다
     bindEvents();
+    applyViewMode();
+    $('msg').textContent = '';
     render();
     renderInfo();
 
