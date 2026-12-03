@@ -79,11 +79,11 @@
     chest: [' ___ ', '[_$_]'],
     house: ['  _  ', ' / \\ ', '|_n_|'],
     boat: ['  |\\  ', '  |_\\ ', '\\____/'],
-    volcano: ['   .   ', '  /^\\  ', ' /   \\ ', '/_____\\'],
+    volcano: ['  o    ', '    .  ', '  /^\\  ', ' /   \\ ', '/_____\\'],
   };
   // 여러 프레임 장식: 첫 프레임은 DECOR_LINES, 나머지를 1초마다 번갈아 보여준다
   const DECOR_FRAMES = {
-    volcano: [['  o .  ', '  /^\\  ', ' /   \\ ', '/_____\\']],
+    volcano: [['    O  ', '  .    ', '  /^\\  ', ' /   \\ ', '/_____\\']],
   };
   const DECOR_FRAME_MS = 1000;
   const SPECIAL_DECOR = ['chest', 'house', 'boat', 'volcano'];
@@ -753,15 +753,32 @@
   const fishCode = f => codeOf(f.eye, f.body, f.tail);
 
   // 처음 본 종이면 도감에 등록하고 보상을 기록한다
-  function registerDex(f) {
+  function registerDex(f, silent = false) {
     const code = fishCode(f);
     if (!code || meta.dex[code]) return;
     const grade = gradeOf(code);
     meta.dex[code] = Date.now();
     meta.coins += DEX_REWARD[grade];
     saveMeta();
-    showMsg(`도감 등록! ${code} (${GRADE_KO[grade]}) · 보상 +${DEX_REWARD[grade]}코인`);
+    if (silent) showMsg(`도감 등록! ${code} (${GRADE_KO[grade]})`);
+    else showNewPopup(f, code, grade);
     if (!$('dexPanel').hidden) renderDex();
+  }
+
+  // 처음 발견한 종 팝업. 여러 마리가 한꺼번에 발견되면 차례로 보여준다
+  const newQueue = [];
+  function showNewPopup(f, code, grade) {
+    newQueue.push({ sprite: '<' + f.eye + f.body.repeat(Math.max(1, f.level)) + f.tail, code, grade });
+    if ($('newPopup').hidden) nextNewPopup();
+  }
+
+  function nextNewPopup() {
+    const item = newQueue.shift();
+    if (!item) { $('newPopup').hidden = true; return; }
+    $('newSprite').textContent = item.sprite;
+    $('newCode').textContent = item.code;
+    $('newGrade').textContent = `${item.grade} · ${GRADE_KO[item.grade]} · 보상 +${DEX_REWARD[item.grade]}코인`;
+    $('newPopup').hidden = false;
   }
 
   // 도감에서 알을 낳을 수 있는지: 발견한 종만, 레어·에픽은 레어 도감 해금 필요
@@ -1047,6 +1064,8 @@
       toggleDex(true);
     });
     $('dexCloseBtn').addEventListener('click', () => toggleDex(false));
+    $('newOkBtn').addEventListener('click', nextNewPopup);
+    $('newPopup').addEventListener('click', e => { if (e.target.id === 'newPopup') nextNewPopup(); });
     $('shopBtn').addEventListener('click', () => toggleShop());
     $('shopCloseBtn').addEventListener('click', () => toggleShop(false));
 
@@ -1136,7 +1155,7 @@
     bindEvents();
     applyViewMode();
     // 도감이 생기기 전부터 키우던 물고기도 도감에 올린다
-    for (const f of living()) registerDex(f);
+    for (const f of living()) registerDex(f, true);
     renderSpecialTools();
     $('msg').textContent = '';
     render();

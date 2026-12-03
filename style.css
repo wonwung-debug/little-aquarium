@@ -183,6 +183,34 @@ body.viewMode .card:not(.dead) .lvCtl { display: flex; }
 .shopBuy:disabled:not(.active) { opacity: 0.45; }
 .shopBuy:disabled:not(.active):hover { background: var(--bg); color: var(--fg); }
 
+/* 신규 발견 팝업 */
+.popup {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+  z-index: 10;
+}
+.popup[hidden] { display: none; }
+.popupBox {
+  background: var(--bg);
+  color: var(--fg);
+  border: 3px double var(--line);
+  padding: 20px 28px;
+  min-width: 240px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: pop 0.25s ease-out;
+}
+.newTitle { font-size: 28px; font-weight: bold; letter-spacing: 4px; }
+.newSprite { margin: 0; font-family: inherit; font-size: 26px; }
+.newCode { font-size: 18px; letter-spacing: 3px; }
+@keyframes pop { from { transform: scale(0.8); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
 .infoHead {
   display: flex;
   justify-content: space-between;

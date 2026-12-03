@@ -20,7 +20,7 @@
         <button id="cleanBtn" class="blockInView" type="button">CLEAN</button>
         <button id="feedBtn" class="blockInView" type="button">FEED</button>
         <button id="resetBtn" type="button">RESET</button>
-        <button id="shopBtn" type="button">상점</button>
+        <button id="shopBtn" type="button">SHOP</button>
       </div>
       <div class="addMenu" id="addMenu" hidden>
         <div class="row">
@@ -76,6 +76,16 @@
       <div id="shopList"></div>
     </section>
   </main>
+
+  <div class="popup" id="newPopup" hidden>
+    <div class="popupBox" role="dialog" aria-label="새로운 물고기 발견">
+      <div class="newTitle">NEW!!!</div>
+      <pre class="newSprite" id="newSprite"></pre>
+      <div class="newCode" id="newCode"></div>
+      <div class="hint" id="newGrade"></div>
+      <button id="newOkBtn" type="button">확인</button>
+    </div>
+  </div>
 
   <script src="game.js"></script>
 </body>
