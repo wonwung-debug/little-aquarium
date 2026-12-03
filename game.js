@@ -75,6 +75,21 @@
   const DECOR_LINES = {
     rock: [' __ ', '/__\\'],
     coral: ['\\|/'],
+    // 특수 장식 (상점에서 구매, 영구 소유)
+    chest: [' ___ ', '[_$_]'],
+    house: ['  _  ', ' / \\ ', '|_n_|'],
+    boat: ['  |\\  ', '  |_\\ ', '\\____/'],
+    volcano: ['   .   ', '  /^\\  ', ' /   \\ ', '/_____\\'],
+  };
+  // 여러 프레임 장식: 첫 프레임은 DECOR_LINES, 나머지를 1초마다 번갈아 보여준다
+  const DECOR_FRAMES = {
+    volcano: [['  o .  ', '  /^\\  ', ' /   \\ ', '/_____\\']],
+  };
+  const DECOR_FRAME_MS = 1000;
+  const SPECIAL_DECOR = ['chest', 'house', 'boat', 'volcano'];
+  const DECOR_NAME = {
+    rock: '돌', coral: '산호', plant: '미역',
+    chest: '보물상자', house: '집', boat: '돛단배', volcano: '심해 화산',
   };
   const DECOR_TOP_LIMIT = 3;                // 장식을 이 줄보다 높게 쌓지 않는다
   // 미역: ( 와 ) 를 반 줄씩 겹쳐 쌓은 한 가닥. 두 프레임을 번갈아 흔들린다
@@ -115,7 +130,8 @@
   let state = newState();
   // 계정 단위 기록: 도감(최초 발견 시각), 해금, 도감 보상으로 받은 코인
   // 웹 베타는 코인이 무한이라 coins 는 기록용이다
-  let meta = { dex: {}, rareMode: false, rareDex: false, coins: 0 };
+  // owned: 상점에서 산 것 (특수 장식, 레벨 설정 등). spent: 쓴 코인 기록
+  let meta = { dex: {}, rareMode: false, rareDex: false, coins: 0, spent: 0, owned: {} };
   let tool = null;
   let animClock = 0;
 
@@ -191,6 +207,38 @@
 
   // 먹이가 있으면 먹이를 향해 헤엄친다.
   // 먹이가 없으면 성격별 주 활동층 안에서 목표 높이를 바꿔 가며 위아래로 오간다.
+  /* ---------- 물고기끼리 겹치지 않게 ---------- */
+  // 한 칸 여유를 두고 같은 줄에서 몸이 겹치는지
+  function fishOverlapAt(f, x, y, others = living()) {
+    const w = fishW(f);
+    const x0 = Math.round(x) - 1, x1 = Math.round(x) + w + 1;
+    return others.some(o => o !== f && o.y === y &&
+      Math.round(o.x) < x1 && x0 < Math.round(o.x) + fishW(o));
+  }
+
+  // 같은 줄에서 겹친 물고기가 있으면 나중에 태어난 쪽이 비어 있는 위·아래 줄로 비켜 간다.
+  // 마주 보고 지나갈 때도 한쪽이 피하므로 완전히 겹쳐 보이지 않는다.
+  function separateFish() {
+    const fish = living().sort((a, b) => a.id - b.id);
+    for (let i = 0; i < fish.length; i++) {
+      const f = fish[i];
+      // 먼저 태어난 물고기와 겹칠 때만 이 물고기가 비킨다
+      if (!fishOverlapAt(f, f.x, f.y, fish.slice(0, i))) continue;
+      const h = HABITAT[f.personality];
+      const toward = (f.swimY ?? f.y) >= f.y ? 1 : -1;
+      const tries = [toward, -toward, 2 * toward, -2 * toward];
+      for (const d of tries) {
+        const ny = f.y + d;
+        if (ny < 1 || ny > REST_Y) continue;
+        if (!fishOverlapAt(f, f.x, ny)) {
+          f.y = ny;
+          if (ny < h.top || ny > h.bottom) f.swimY = clamp(ny, h.top, h.bottom);
+          break;
+        }
+      }
+    }
+  }
+
   function moveFish(f, s) {
     const h = HABITAT[f.personality];
     const w = fishW(f);
@@ -217,7 +265,9 @@
     const vSpeed = food ? Math.max(h.vSpeed, 2.5) : h.vSpeed;
     f.vAcc = (f.vAcc || 0) + vSpeed * s;
     if (f.y !== targetY && f.vAcc >= 1) {
-      f.y += Math.sign(targetY - f.y);
+      const ny = f.y + Math.sign(targetY - f.y);
+      // 옮겨 갈 줄에 다른 물고기가 겹쳐 있으면 잠깐 기다린다
+      if (!fishOverlapAt(f, f.x, ny)) f.y = ny;
       f.vAcc = 0;
     } else if (f.y === targetY) {
       f.vAcc = 0;
@@ -463,6 +513,7 @@
       f.hurtCd = Math.max(0, f.hurtCd - dt);
       moveFish(f, s);
     }
+    separateFish();
     settleItems(s);
 
     // 관상 모드: 이동과 미역·낙하만 진행하고, 먹기·충돌·배고픔·배설물·알 부화·사망은 멈춘다
@@ -554,7 +605,9 @@
 
     for (const d of state.decor) {
       const h = d.lines.length;
-      d.lines.forEach((line, i) => {
+      const frames = [d.lines, ...(DECOR_FRAMES[d.kind] || [])];
+      const lines = frames[Math.floor(animClock / DECOR_FRAME_MS) % frames.length];
+      lines.forEach((line, i) => {
         [...line].forEach((ch, j) => {
           if (ch !== ' ') put(grid, d.x + j, d.y - h + 1 + i, ch);
         });
@@ -584,11 +637,16 @@
       <div class="stats"><span class="speed"></span><span class="pers"></span></div>
       <div class="stats"><span class="code"></span></div>
       <button class="breedPick" type="button">번식 선택</button>
-      <div class="lvCtl">레벨 설정 <button class="lvDown" type="button">−</button><button class="lvUp" type="button">+</button></div>`;
-    // 관상 모드 전용 레벨 조절 (웹 베타는 코인 무한이라 해금·비용 없이 사용)
+      <div class="lvCtl">레벨 설정 (5코인) <button class="lvDown" type="button">−</button><button class="lvUp" type="button">+</button></div>
+      <button class="delBtn" type="button">삭제</button>`;
+    // 관상 모드 전용 레벨 조절: 상점에서 레벨 설정 해금 필요, 1회 5코인 (웹 베타는 기록만)
     const setLevel = d => {
-      if (!state.viewMode || f.dead) return;
-      f.level = clamp(f.level + d, 1, MAX_LEVEL);
+      if (!state.viewMode || f.dead || !meta.owned.levelSet) return;
+      const nl = clamp(f.level + d, 1, MAX_LEVEL);
+      if (nl === f.level) return;
+      f.level = nl;
+      meta.spent += 5;
+      saveMeta();
       f.exp = 0;
       f.x = clamp(f.x, 0, COLS - fishW(f));
       if (!canBreed(f)) f.breedPick = false;
@@ -598,6 +656,29 @@
     };
     el.querySelector('.lvDown').addEventListener('click', () => setLevel(-1));
     el.querySelector('.lvUp').addEventListener('click', () => setLevel(1));
+    // 물고기 삭제: 실수 방지를 위해 3초 안에 한 번 더 눌러야 지워진다 (시체는 남지 않음)
+    const delBtn = el.querySelector('.delBtn');
+    let delArmed = null;
+    delBtn.addEventListener('click', () => {
+      if (!delArmed) {
+        delBtn.textContent = '정말 삭제? (한 번 더)';
+        delBtn.classList.add('active');
+        delArmed = setTimeout(() => {
+          delArmed = null;
+          delBtn.textContent = '삭제';
+          delBtn.classList.remove('active');
+        }, 3000);
+        return;
+      }
+      clearTimeout(delArmed);
+      state.fish = state.fish.filter(x => x !== f);
+      state.items = state.items.filter(i => i.fid !== f.id); // 죽은 물고기면 시체도 함께 치운다
+      save();
+      render();
+      renderInfo();
+      updateBreedHint();
+      showMsg(`${f.name}을(를) 어항에서 내보냈습니다.`);
+    });
     el.querySelector('.breedPick').addEventListener('click', () => {
       if (!canBreed(f)) return;
       f.breedPick = !f.breedPick;
@@ -617,6 +698,7 @@
     el.querySelector('.sprite').textContent = fishText(f);
     el.querySelector('.lv').textContent = `LV.${f.level}${f.level === MAX_LEVEL ? ' (MAX)' : ''}`;
     el.classList.toggle('dead', !!f.dead);
+    el.querySelector('.lvCtl').hidden = !meta.owned.levelSet;
     const code = fishCode(f);
     el.querySelector('.code').textContent = code ? `${code} · ${gradeOf(code)}` : '';
     el.querySelector('.hp').textContent = f.dead ? 'HP: DEAD' : `HP ${Math.max(0, Math.round(f.hp))}`;
@@ -709,10 +791,6 @@
       GRADES.map(g => `${GRADE_KO[g]} ${count(g)}/${total(g)}`).join(' · ') +
       ` · 코인 ∞ (베타, 도감 보상 누적 ${meta.coins})`;
 
-    $('rareModeBtn').textContent = meta.rareMode ? '레어 모드: 진입함' : '레어 모드 진입 (베타 무료)';
-    $('rareModeBtn').classList.toggle('active', meta.rareMode);
-    $('rareDexBtn').textContent = meta.rareDex ? '레어 도감 알: 해금됨' : '레어 도감 알 해금 (베타 무료)';
-    $('rareDexBtn').classList.toggle('active', meta.rareDex);
 
     const box = $('dexList');
     box.innerHTML = '';
@@ -745,6 +823,79 @@
     }
   }
 
+  /* ---------- 상점 ----------
+     웹 베타는 코인 무한: 가격은 표시만 하고, 쓴 코인은 meta.spent 에 기록한다.
+     실결제 상품도 베타에서는 무료로 해금된다 (iOS 단계에서 실제 결제로 교체) */
+  const SHOP = [
+    { group: '해금', id: 'rareMode', name: '레어 모드 진입', price: 220, desc: '랜덤 알에서 레어 종이 30% 확률로 나옵니다.' },
+    { group: '해금', id: 'levelSet', name: '레벨 설정 해금', price: 100, desc: '관상 모드에서 레벨을 조절할 수 있습니다. (1회 5코인)' },
+    { group: '해금', id: 'tankM', name: '어항 확장 M', price: 200, desc: '24줄 어항', soon: true },
+    { group: '해금', id: 'tankL', name: '어항 확장 L', price: 500, desc: '32줄 어항', soon: true },
+    { group: '특수 장식', id: 'chest', name: '보물상자', price: 20, decor: true },
+    { group: '특수 장식', id: 'house', name: '집', price: 20, decor: true },
+    { group: '특수 장식', id: 'boat', name: '돛단배', price: 25, decor: true },
+    { group: '특수 장식', id: 'volcano', name: '심해 화산', price: 30, decor: true, desc: '2프레임 애니메이션' },
+    { group: '실결제', id: 'rareDex', name: '레어 도감 잠금해제', won: 3000, desc: '발견한 레어·에픽 종을 도감에서 알로 낳을 수 있습니다.' },
+    { group: '실결제', id: 'special', name: '스페셜 모드 잠금해제', won: 5000, desc: '스페셜 물고기 7종', soon: true },
+  ];
+
+  const isOwned = it => (it.id === 'rareMode' ? meta.rareMode : it.id === 'rareDex' ? meta.rareDex : !!meta.owned[it.id]);
+
+  function buy(it) {
+    if (isOwned(it) || it.soon) return;
+    if (it.id === 'rareMode') meta.rareMode = true;
+    else if (it.id === 'rareDex') meta.rareDex = true;
+    else meta.owned[it.id] = true;
+    if (it.price) meta.spent += it.price;
+    saveMeta();
+    renderShop();
+    renderSpecialTools();
+    renderInfo();
+    if (!$('dexPanel').hidden) renderDex();
+    showMsg(it.decor ? `${it.name} 구매! 장식 메뉴에 추가되었습니다.` : `${it.name} 완료!`);
+  }
+
+  function renderShop() {
+    $('shopSummary').textContent = `코인 ∞ (웹 베타) · 도감 보상 누적 ${meta.coins} · 사용 ${meta.spent}`;
+    const box = $('shopList');
+    box.innerHTML = '';
+    for (const group of ['해금', '특수 장식', '실결제']) {
+      const h = document.createElement('h3');
+      h.textContent = group === '실결제' ? '실결제 (베타 무료)' : group;
+      box.appendChild(h);
+      const grid = document.createElement('div');
+      grid.className = 'shopGrid';
+      for (const it of SHOP.filter(x => x.group === group)) {
+        const card = document.createElement('div');
+        card.className = 'shopItem';
+        const owned = isOwned(it);
+        const preview = it.decor ? `<pre class="shopPreview"></pre>` : '';
+        card.innerHTML = `${preview}<div class="shopName"></div><div class="shopDesc"></div><button type="button" class="shopBuy"></button>`;
+        if (it.decor) card.querySelector('.shopPreview').textContent = DECOR_LINES[it.id].join('\n');
+        card.querySelector('.shopName').textContent = it.name;
+        card.querySelector('.shopDesc').textContent = it.desc || '';
+        const btn = card.querySelector('.shopBuy');
+        const price = it.won ? `${it.won.toLocaleString()}원` : `${it.price}코인`;
+        btn.textContent = it.soon ? `준비 중 · ${price}` : owned ? '보유 중' : `구매 · ${price}`;
+        btn.disabled = owned || !!it.soon;
+        btn.classList.toggle('active', owned);
+        btn.addEventListener('click', () => buy(it));
+        grid.appendChild(card);
+      }
+      box.appendChild(grid);
+    }
+  }
+
+  function toggleShop(open) {
+    const panel = $('shopPanel');
+    panel.hidden = open === undefined ? !panel.hidden : !open;
+    $('shopBtn').classList.toggle('active', !panel.hidden);
+    if (!panel.hidden) {
+      renderShop();
+      panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
   function toggleDex(open) {
     const panel = $('dexPanel');
     panel.hidden = open === undefined ? !panel.hidden : !open;
@@ -771,7 +922,7 @@
   function loadMeta() {
     try {
       const d = JSON.parse(localStorage.getItem(META_KEY) || 'null');
-      if (d && typeof d === 'object') meta = { ...meta, ...d, dex: { ...(d.dex || {}) } };
+      if (d && typeof d === 'object') meta = { ...meta, ...d, dex: { ...(d.dex || {}) }, owned: { ...(d.owned || {}) } };
     } catch (e) { /* 무시 */ }
   }
 
@@ -823,7 +974,7 @@
     document.body.classList.toggle('viewMode', !!state.viewMode);
     $('viewBtn').classList.toggle('active', !!state.viewMode);
     $('viewBtn').textContent = state.viewMode ? '관상 모드 ON' : '관상 모드';
-    if (state.viewMode) showMsg('관상 모드: 시간이 멈추고 물고기는 헤엄만 칩니다. 상태창에서 레벨을 조절할 수 있어요.');
+    if (state.viewMode) showMsg('관상 모드: 시간이 멈추고 물고기는 헤엄만 칩니다. (상점에서 레벨 설정을 해금하면 레벨 조절 가능)');
   }
 
   function setTool(name, force = false) {
@@ -832,18 +983,32 @@
     document.querySelectorAll('.tool').forEach(b => {
       b.classList.toggle('active', b.dataset.tool === tool);
     });
-    const hints = {
-      plant: '미역을 심을 위치를 클릭하세요.',
-      rock: '바위를 놓을 위치를 클릭하세요.',
-      coral: '산호를 놓을 위치를 클릭하세요.',
-      remove: '제거할 장식을 클릭하세요.',
-    };
-    $('hint').textContent = tool ? hints[tool] : '장식을 고른 뒤 어항을 클릭하세요.';
+    $('hint').textContent = !tool ? '장식을 고른 뒤 어항을 클릭하세요.'
+      : tool === 'remove' ? '제거할 장식을 클릭하세요.'
+      : `${DECOR_NAME[tool]}을(를) 놓을 위치를 클릭하세요.`;
+  }
+
+  // 상점에서 산 특수 장식만 장식 버튼으로 보여준다
+  function renderSpecialTools() {
+    const box = $('specialTools');
+    box.innerHTML = '';
+    for (const kind of SPECIAL_DECOR) {
+      if (!meta.owned[kind]) continue;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tool blockInView';
+      b.dataset.tool = kind;
+      b.textContent = DECOR_NAME[kind];
+      b.classList.toggle('active', tool === kind);
+      box.appendChild(b);
+    }
   }
 
   function bindEvents() {
-    document.querySelectorAll('.tool').forEach(b => {
-      b.addEventListener('click', () => setTool(b.dataset.tool));
+    // 장식 버튼은 나중에 추가되기도 하므로 이벤트를 위임한다
+    document.querySelector('.decorRow').addEventListener('click', e => {
+      const b = e.target.closest('.tool');
+      if (b) setTool(b.dataset.tool);
     });
 
     $('tank').addEventListener('click', e => {
@@ -853,9 +1018,8 @@
       const row = Math.floor((e.clientY - r.top) / (r.height / VIEW_ROWS));
       if (col < 0 || col >= COLS || row < 0 || row >= VIEW_ROWS) return;
       if (tool === 'plant') placeSeaweed(col);
-      else if (tool === 'rock') placeDecor('rock', col);
-      else if (tool === 'coral') placeDecor('coral', col);
       else if (tool === 'remove') removeAt(col, row);
+      else if (DECOR_LINES[tool]) placeDecor(tool, col);
       save();
       render();
     });
@@ -883,20 +1047,8 @@
       toggleDex(true);
     });
     $('dexCloseBtn').addEventListener('click', () => toggleDex(false));
-    $('rareModeBtn').addEventListener('click', () => {
-      if (meta.rareMode) return;
-      meta.rareMode = true; // 기획: 220코인. 웹 베타는 무료
-      saveMeta();
-      renderDex();
-      showMsg('레어 모드 진입: 이제 랜덤 알에서 30% 확률로 레어 종이 나옵니다.');
-    });
-    $('rareDexBtn').addEventListener('click', () => {
-      if (meta.rareDex) return;
-      meta.rareDex = true; // 기획: 실결제 3,000원. 웹 베타는 무료
-      saveMeta();
-      renderDex();
-      showMsg('레어 도감 알 해금: 발견한 레어·에픽 종도 도감에서 알을 낳을 수 있습니다.');
-    });
+    $('shopBtn').addEventListener('click', () => toggleShop());
+    $('shopCloseBtn').addEventListener('click', () => toggleShop(false));
 
     $('viewBtn').addEventListener('click', () => {
       state.viewMode = !state.viewMode;
@@ -985,6 +1137,7 @@
     applyViewMode();
     // 도감이 생기기 전부터 키우던 물고기도 도감에 올린다
     for (const f of living()) registerDex(f);
+    renderSpecialTools();
     $('msg').textContent = '';
     render();
     renderInfo();

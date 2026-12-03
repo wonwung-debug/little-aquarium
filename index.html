@@ -20,6 +20,7 @@
         <button id="cleanBtn" class="blockInView" type="button">CLEAN</button>
         <button id="feedBtn" class="blockInView" type="button">FEED</button>
         <button id="resetBtn" type="button">RESET</button>
+        <button id="shopBtn" type="button">상점</button>
       </div>
       <div class="addMenu" id="addMenu" hidden>
         <div class="row">
@@ -30,11 +31,12 @@
         <p class="hint" id="breedHint"></p>
       </div>
       <p class="hint" id="msg"></p>
-      <div class="row">
+      <div class="row decorRow">
         <span class="label">DECORATION</span>
         <button class="tool blockInView" data-tool="plant" type="button">PLANT</button>
         <button class="tool blockInView" data-tool="rock" type="button">ROCK</button>
         <button class="tool blockInView" data-tool="coral" type="button">CORAL</button>
+        <span id="specialTools" class="row inlineRow"></span>
         <button class="tool blockInView" data-tool="remove" type="button">REMOVE</button>
       </div>
       <p class="hint" id="hint">장식을 고른 뒤 어항을 클릭하세요.</p>
@@ -61,12 +63,17 @@
         <button id="dexCloseBtn" type="button">닫기</button>
       </div>
       <p class="hint" id="dexSummary"></p>
-      <div class="row">
-        <button id="rareModeBtn" type="button"></button>
-        <button id="rareDexBtn" type="button"></button>
-      </div>
-      <p class="hint">발견한 종을 누르면 그 종의 알이 떨어집니다. 레어·에픽은 레어 도감 알 해금이 필요합니다.</p>
+      <p class="hint">발견한 종을 누르면 그 종의 알이 떨어집니다. 레어·에픽은 상점의 레어 도감 잠금해제가 필요합니다.</p>
       <div id="dexList"></div>
+    </section>
+
+    <section class="panel shop" id="shopPanel" hidden>
+      <div class="infoHead">
+        <h2>상점 · SHOP</h2>
+        <button id="shopCloseBtn" type="button">닫기</button>
+      </div>
+      <p class="hint" id="shopSummary"></p>
+      <div id="shopList"></div>
     </section>
   </main>
 
