@@ -868,16 +868,26 @@
     { group: '특수 장식', id: 'house', name: '집', price: 20, decor: true },
     { group: '특수 장식', id: 'boat', name: '돛단배', price: 25, decor: true },
     { group: '특수 장식', id: 'volcano', name: '심해 화산', price: 30, decor: true, desc: '2프레임 애니메이션' },
-    { group: '실결제', id: 'rareDex', name: '레어 도감 잠금해제', won: 3000, desc: '레어 도감 알 생성 해금 (🔧 레어 모드와 역할 조정 필요)' },
+    { group: '실결제', id: 'rareDex', name: '레어 도감 잠금해제', won: 3000, desc: '레어 132종을 모두 발견 상태로 바꿉니다. 도감에서 바로 알을 낳을 수 있습니다. (에픽 제외)' },
     { group: '실결제', id: 'special', name: '스페셜 모드 잠금해제', won: 5000, desc: '스페셜 물고기 7종', soon: true },
   ];
+
+  // 레어 도감 잠금해제: 레어 132종 전체를 발견 상태로 바꾼다 (에픽은 교배로만 얻으므로 제외).
+  // 잠금해제로 채운 종은 직접 낳은 것이 아니므로 최초 등록 보상을 주지 않는다
+  function unlockRareDex() {
+    meta.rareDex = true;
+    const now = Date.now();
+    for (const s of ALL_SPECIES) {
+      if (s.grade === 'RARE' && !meta.dex[s.code]) meta.dex[s.code] = now;
+    }
+  }
 
   const isOwned = it => (it.id === 'rareMode' ? meta.rareMode : it.id === 'rareDex' ? meta.rareDex : !!meta.owned[it.id]);
 
   function buy(it) {
     if (isOwned(it) || it.soon) return;
     if (it.id === 'rareMode') meta.rareMode = true;
-    else if (it.id === 'rareDex') meta.rareDex = true;
+    else if (it.id === 'rareDex') unlockRareDex();
     else meta.owned[it.id] = true;
     if (it.price) meta.spent += it.price;
     saveMeta();
