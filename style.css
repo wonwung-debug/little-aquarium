@@ -147,6 +147,46 @@ body.viewMode .blockInView:hover { background: var(--bg); color: var(--fg); }
 body.viewMode .card:not(.dead) .lvCtl { display: flex; }
 .lvCtl button { padding: 0 8px; font-size: 12px; }
 
+/* 격자 고정: 특수문자를 정확히 1칸 / 2칸 너비에 맞춘다 */
+#tank .w1, #tank .w2 {
+  display: inline-block;
+  text-align: center;
+  overflow: visible;
+  vertical-align: top;
+}
+#tank .w1 { width: 1ch; }
+#tank .w2 { width: 2ch; }
+
+.infoHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.infoHead h2 { margin: 0; }
+.infoHead button { padding: 2px 10px; font-size: 13px; }
+
+.dex h3 { font-size: 13px; margin: 14px 0 6px; letter-spacing: 1px; }
+.dexGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 4px;
+}
+.dexCell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 2px;
+  border-width: 1px;
+}
+.dexSprite { font-size: 16px; white-space: pre; }
+.dexCode { font-size: 11px; color: var(--mute); }
+.dexCell:hover .dexCode { color: inherit; }
+.dexCell.unknown { border-style: dashed; color: var(--mute); cursor: default; }
+.dexCell.unknown:hover { background: var(--bg); color: var(--mute); }
+.dexCell.locked { opacity: 0.6; }
+
 .breedPick { margin-top: 6px; padding: 2px 8px; font-size: 12px; }
 .card.dead { opacity: 0.55; border-style: dashed; }
 .hint.warn { color: var(--fg); font-weight: bold; }

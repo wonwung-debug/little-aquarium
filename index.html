@@ -25,6 +25,7 @@
         <div class="row">
           <button id="randomEggBtn" type="button">랜덤 알</button>
           <button id="breedBtn" type="button">번식 (BREED)</button>
+          <button id="dexEggBtn" type="button">도감에서 고르기</button>
         </div>
         <p class="hint" id="breedHint"></p>
       </div>
@@ -47,8 +48,25 @@
     </section>
 
     <section class="panel info">
-      <h2>FISH INFORMATION</h2>
+      <div class="infoHead">
+        <h2>FISH INFORMATION</h2>
+        <button id="dexBtn" type="button">도감</button>
+      </div>
       <div id="fishList"></div>
+    </section>
+
+    <section class="panel dex" id="dexPanel" hidden>
+      <div class="infoHead">
+        <h2>도감 · FISH BOOK</h2>
+        <button id="dexCloseBtn" type="button">닫기</button>
+      </div>
+      <p class="hint" id="dexSummary"></p>
+      <div class="row">
+        <button id="rareModeBtn" type="button"></button>
+        <button id="rareDexBtn" type="button"></button>
+      </div>
+      <p class="hint">발견한 종을 누르면 그 종의 알이 떨어집니다. 레어·에픽은 레어 도감 알 해금이 필요합니다.</p>
+      <div id="dexList"></div>
     </section>
   </main>
 

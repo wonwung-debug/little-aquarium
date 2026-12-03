@@ -11,9 +11,54 @@
   const SAVE_KEY = 'little-aquarium-v1';
   const THEME_KEY = 'little-aquarium-theme';
 
-  const EYES = ['o', '°', '@', '•', '*', 'ó', 'ô', 'ő', 'ø'];
-  const BODY_CHARS = [')', '}', ']', '\\', '|'];
-  const TAILS = ['彡', '><'];
+  const META_KEY = 'little-aquarium-meta';   // 도감·해금·코인 (RESET 해도 유지)
+
+  /* ---------- 종 체계 (180종) ----------
+     부위마다 COMMON(C) / RARE(R) 문자가 있고, 번호는 1부터.
+     고유번호 = [눈 등급][몸통 등급][꼬리 등급][눈 번호][몸통 번호][꼬리 번호]  예) CCC121
+     등급: R 부위 0개 COMMON(12종) / 1~2개 RARE(132종) / 3개 EPIC(36종) */
+  const PARTS = {
+    eye:  { C: ['o', '°', '•', '*'], R: ['@', 'ó', 'ô', 'ő', 'ø', '✧'] },
+    body: { C: [')', '/', '\\'],     R: ['}', ']', '|'] },
+    tail: { C: ['><'],               R: ['彡', '≋'] },
+  };
+  const GRADES = ['COMMON', 'RARE', 'EPIC'];
+  const GRADE_KO = { COMMON: '커먼', RARE: '레어', EPIC: '에픽' };
+  const DEX_REWARD = { COMMON: 10, RARE: 5, EPIC: 8 }; // 도감 최초 등록 보상 (기획 v8)
+  const RANDOM_RARE_CHANCE = 0.3;                      // 레어 모드 진입 후 랜덤 알의 레어 확률
+
+  function partInfo(kind, ch) {
+    for (const g of ['C', 'R']) {
+      const i = PARTS[kind][g].indexOf(ch);
+      if (i >= 0) return { g, i: i + 1 };
+    }
+    return null;
+  }
+
+  function codeOf(eye, body, tail) {
+    const e = partInfo('eye', eye), b = partInfo('body', body), t = partInfo('tail', tail);
+    if (!e || !b || !t) return null;
+    return e.g + b.g + t.g + e.i + b.i + t.i;
+  }
+
+  function gradeOf(code) {
+    const r = [...code.slice(0, 3)].filter(c => c === 'R').length;
+    return r === 0 ? 'COMMON' : r === 3 ? 'EPIC' : 'RARE';
+  }
+
+  // 180종 전체 목록 (등급 → 고유번호 순)
+  const ALL_SPECIES = (() => {
+    const list = [];
+    for (const ge of ['C', 'R']) for (const gb of ['C', 'R']) for (const gt of ['C', 'R']) {
+      PARTS.eye[ge].forEach(eye => PARTS.body[gb].forEach(body => PARTS.tail[gt].forEach(tail => {
+        const code = codeOf(eye, body, tail);
+        list.push({ eye, body, tail, code, grade: gradeOf(code) });
+      })));
+    }
+    return list.sort((a, b) =>
+      GRADES.indexOf(a.grade) - GRADES.indexOf(b.grade) || a.code.localeCompare(b.code));
+  })();
+  const SPECIES_BY_CODE = new Map(ALL_SPECIES.map(s => [s.code, s]));
   const NAMES = ['MINT', 'DOT', 'NEMO', 'BUBBLE', 'PIP', 'KOI', 'MOCHI', 'RIO', 'SUNNY', 'TOFU'];
   const PERSONALITY_MULT = { ACTIVE: 1.9, LAZY: 0.45, SHY: 1.0, CURIOUS: 1.25 };
   const FEED_REQ = [1, 3, 5, 7, 7, 7, 7];   // index = level - 1
@@ -68,6 +113,9 @@
 
   /* ---------- 상태 ---------- */
   let state = newState();
+  // 계정 단위 기록: 도감(최초 발견 시각), 해금, 도감 보상으로 받은 코인
+  // 웹 베타는 코인이 무한이라 coins 는 기록용이다
+  let meta = { dex: {}, rareMode: false, rareDex: false, coins: 0 };
   let tool = null;
   let animClock = 0;
 
@@ -90,20 +138,9 @@
 
   // 알에서 부화할 때만 호출된다. genes 가 있으면(번식 알) 그 외형을 그대로 쓴다
   function makeFish(x, y, genes) {
-    let a = null;
-    if (genes) {
-      a = { ...genes, sig: genes.eye + genes.body + genes.tail };
-    } else {
-      const used = new Set(living().map(f => f.sig));
-      for (let i = 0; i < 500 && !a; i++) {
-        const eye = pick(EYES);
-        const body = pick(BODY_CHARS);
-        const tail = pick(TAILS);
-        const sig = eye + body + tail;
-        if (!used.has(sig)) a = { eye, body, tail, sig };
-      }
-    }
-    if (!a) return null;
+    const g = genes || randomGenes();
+    if (!g) return null;
+    const a = { eye: g.eye, body: g.body, tail: g.tail, sig: g.eye + g.body + g.tail };
     const f = {
       id: state.nextId++,
       name: pick(NAMES),
@@ -122,6 +159,16 @@
     };
     f.x = clamp(x, 0, COLS - fishW(f));
     return f;
+  }
+
+  // 랜덤 알의 종: 레어 모드 전에는 커먼만, 진입 후 커먼 70% / 레어 30%.
+  // 에픽은 랜덤 알로 나오지 않고 번식으로만 만든다. 살아 있는 물고기와 같은 종은 가능하면 피한다.
+  function randomGenes() {
+    const grade = meta.rareMode && Math.random() < RANDOM_RARE_CHANCE ? 'RARE' : 'COMMON';
+    const used = new Set(living().map(f => f.sig));
+    const pool = ALL_SPECIES.filter(s => s.grade === grade);
+    const fresh = pool.filter(s => !used.has(s.eye + s.body + s.tail));
+    return pick(fresh.length ? fresh : pool);
   }
 
   function pickSwimY(f) {
@@ -314,7 +361,10 @@
       if (it.age >= EGG_HATCH_MS) {
         it.gone = true;
         const nf = makeFish(it.x, it.y, it.genes);
-        if (nf) state.fish.push(nf);
+        if (nf) {
+          state.fish.push(nf);
+          registerDex(nf);
+        }
       } else if (it.age >= EGG_WARN_MS) {
         it.text = '<O>';
       }
@@ -484,6 +534,19 @@
     }
   }
 
+  // ASCII 가 아닌 문자(✧ ≋ 彡 등)는 글꼴마다 폭이 달라 격자가 틀어지므로,
+  // 정확히 1칸(전각은 2칸) 너비의 상자에 넣어 그린다
+  const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;' };
+  function rowHtml(row) {
+    let html = '';
+    for (const ch of row) {
+      if (ch === '') continue; // 전각 문자 뒤의 빈 칸
+      if (ch.charCodeAt(0) < 128) html += ESC[ch] || ch;
+      else html += `<span class="${isWide(ch) ? 'w2' : 'w1'}">${ch}</span>`;
+    }
+    return html;
+  }
+
   function render() {
     const grid = [];
     for (let y = 0; y < ROWS; y++) grid.push(Array(COLS).fill(' '));
@@ -505,7 +568,7 @@
     // 바닥: '_' 는 칸 아래쪽에 그려지므로, 물건이 놓이는 줄(REST_Y)의 빈 칸에 그리면
     // 장식이 바닥 선 바로 위에 붙어 보인다. 그 아래 줄은 화면에 내보내지 않는다.
     for (let x = 0; x < COLS; x++) if (grid[REST_Y][x] === ' ') grid[REST_Y][x] = '_';
-    $('tank').textContent = grid.slice(0, VIEW_ROWS).map(r => r.join('')).join('\n');
+    $('tank').innerHTML = grid.slice(0, VIEW_ROWS).map(rowHtml).join('\n');
     renderWeeds();
   }
 
@@ -519,6 +582,7 @@
       <div class="cardTop"><input class="nameInput" maxlength="12"><span class="sprite"></span></div>
       <div class="stats"><span class="lv"></span><span class="hp"></span><span class="hunger"></span></div>
       <div class="stats"><span class="speed"></span><span class="pers"></span></div>
+      <div class="stats"><span class="code"></span></div>
       <button class="breedPick" type="button">번식 선택</button>
       <div class="lvCtl">레벨 설정 <button class="lvDown" type="button">−</button><button class="lvUp" type="button">+</button></div>`;
     // 관상 모드 전용 레벨 조절 (웹 베타는 코인 무한이라 해금·비용 없이 사용)
@@ -553,6 +617,8 @@
     el.querySelector('.sprite').textContent = fishText(f);
     el.querySelector('.lv').textContent = `LV.${f.level}${f.level === MAX_LEVEL ? ' (MAX)' : ''}`;
     el.classList.toggle('dead', !!f.dead);
+    const code = fishCode(f);
+    el.querySelector('.code').textContent = code ? `${code} · ${gradeOf(code)}` : '';
     el.querySelector('.hp').textContent = f.dead ? 'HP: DEAD' : `HP ${Math.max(0, Math.round(f.hp))}`;
     const pickBtn = el.querySelector('.breedPick');
     pickBtn.hidden = !canBreed(f);
@@ -601,11 +667,112 @@
     $('breedHint').classList.toggle('warn', warn);
   }
 
+  /* ---------- 도감 ---------- */
+  const fishCode = f => codeOf(f.eye, f.body, f.tail);
+
+  // 처음 본 종이면 도감에 등록하고 보상을 기록한다
+  function registerDex(f) {
+    const code = fishCode(f);
+    if (!code || meta.dex[code]) return;
+    const grade = gradeOf(code);
+    meta.dex[code] = Date.now();
+    meta.coins += DEX_REWARD[grade];
+    saveMeta();
+    showMsg(`도감 등록! ${code} (${GRADE_KO[grade]}) · 보상 +${DEX_REWARD[grade]}코인`);
+    if (!$('dexPanel').hidden) renderDex();
+  }
+
+  // 도감에서 알을 낳을 수 있는지: 발견한 종만, 레어·에픽은 레어 도감 해금 필요
+  const canDexEgg = s => !!meta.dex[s.code] && (s.grade === 'COMMON' || meta.rareDex);
+
+  function dexEgg(code) {
+    if (blockedInView()) return;
+    const s = SPECIES_BY_CODE.get(code);
+    if (!s || !canDexEgg(s)) return;
+    const egg = makeItem('egg', ri(0, COLS - 5), 1, '(EGG)', 2);
+    egg.genes = { eye: s.eye, body: s.body, tail: s.tail };
+    state.items.push(egg);
+    save();
+    render();
+    showMsg(`${code} 알을 떨어뜨렸습니다.`);
+  }
+
+  // 도감 칸에 보여줄 모습 (Lv.1, 왼쪽을 보는 모양)
+  const dexSprite = s => '<' + s.eye + s.body + s.tail;
+
+  function renderDex() {
+    const count = g => ALL_SPECIES.filter(s => s.grade === g && meta.dex[s.code]).length;
+    const total = g => ALL_SPECIES.filter(s => s.grade === g).length;
+    const found = Object.keys(meta.dex).filter(c => SPECIES_BY_CODE.has(c)).length;
+    $('dexSummary').textContent =
+      `발견 ${found}/${ALL_SPECIES.length} · ` +
+      GRADES.map(g => `${GRADE_KO[g]} ${count(g)}/${total(g)}`).join(' · ') +
+      ` · 코인 ∞ (베타, 도감 보상 누적 ${meta.coins})`;
+
+    $('rareModeBtn').textContent = meta.rareMode ? '레어 모드: 진입함' : '레어 모드 진입 (베타 무료)';
+    $('rareModeBtn').classList.toggle('active', meta.rareMode);
+    $('rareDexBtn').textContent = meta.rareDex ? '레어 도감 알: 해금됨' : '레어 도감 알 해금 (베타 무료)';
+    $('rareDexBtn').classList.toggle('active', meta.rareDex);
+
+    const box = $('dexList');
+    box.innerHTML = '';
+    for (const g of GRADES) {
+      const h = document.createElement('h3');
+      h.textContent = `${g} · ${GRADE_KO[g]} (${count(g)}/${total(g)})`;
+      box.appendChild(h);
+      const grid = document.createElement('div');
+      grid.className = 'dexGrid';
+      for (const s of ALL_SPECIES.filter(x => x.grade === g)) {
+        const known = !!meta.dex[s.code];
+        const cell = document.createElement('button');
+        cell.type = 'button';
+        cell.className = 'dexCell' + (known ? '' : ' unknown');
+        cell.disabled = !known;
+        cell.innerHTML = '<span class="dexSprite"></span><span class="dexCode"></span>';
+        cell.querySelector('.dexSprite').textContent = known ? dexSprite(s) : '???';
+        cell.querySelector('.dexCode').textContent = known ? s.code : '------';
+        if (known) {
+          cell.title = canDexEgg(s) ? '눌러서 이 종의 알 떨어뜨리기' : '레어 도감 알 해금이 필요합니다';
+          cell.classList.toggle('locked', !canDexEgg(s));
+          cell.addEventListener('click', () => {
+            if (canDexEgg(s)) dexEgg(s.code);
+            else showMsg('레어·에픽 종의 도감 알은 레어 도감 알 해금이 필요합니다.');
+          });
+        }
+        grid.appendChild(cell);
+      }
+      box.appendChild(grid);
+    }
+  }
+
+  function toggleDex(open) {
+    const panel = $('dexPanel');
+    panel.hidden = open === undefined ? !panel.hidden : !open;
+    $('dexBtn').classList.toggle('active', !panel.hidden);
+    if (!panel.hidden) {
+      renderDex();
+      panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
   /* ---------- 저장 / 불러오기 ---------- */
   function save() {
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify(state));
     } catch (e) { /* 저장 공간 문제는 무시 */ }
+  }
+
+  function saveMeta() {
+    try {
+      localStorage.setItem(META_KEY, JSON.stringify(meta));
+    } catch (e) { /* 무시 */ }
+  }
+
+  function loadMeta() {
+    try {
+      const d = JSON.parse(localStorage.getItem(META_KEY) || 'null');
+      if (d && typeof d === 'object') meta = { ...meta, ...d, dex: { ...(d.dex || {}) } };
+    } catch (e) { /* 무시 */ }
   }
 
   function load() {
@@ -710,6 +877,27 @@
       render();
     });
 
+    $('dexBtn').addEventListener('click', () => toggleDex());
+    $('dexEggBtn').addEventListener('click', () => {
+      if (blockedInView()) return;
+      toggleDex(true);
+    });
+    $('dexCloseBtn').addEventListener('click', () => toggleDex(false));
+    $('rareModeBtn').addEventListener('click', () => {
+      if (meta.rareMode) return;
+      meta.rareMode = true; // 기획: 220코인. 웹 베타는 무료
+      saveMeta();
+      renderDex();
+      showMsg('레어 모드 진입: 이제 랜덤 알에서 30% 확률로 레어 종이 나옵니다.');
+    });
+    $('rareDexBtn').addEventListener('click', () => {
+      if (meta.rareDex) return;
+      meta.rareDex = true; // 기획: 실결제 3,000원. 웹 베타는 무료
+      saveMeta();
+      renderDex();
+      showMsg('레어 도감 알 해금: 발견한 레어·에픽 종도 도감에서 알을 낳을 수 있습니다.');
+    });
+
     $('viewBtn').addEventListener('click', () => {
       state.viewMode = !state.viewMode;
       if (state.viewMode) {
@@ -791,9 +979,12 @@
       if (localStorage.getItem(THEME_KEY) === 'dark') document.body.classList.add('dark');
     } catch (e) { /* 무시 */ }
 
+    loadMeta();
     load(); // 처음에는 빈 어항으로 시작한다
     bindEvents();
     applyViewMode();
+    // 도감이 생기기 전부터 키우던 물고기도 도감에 올린다
+    for (const f of living()) registerDex(f);
     $('msg').textContent = '';
     render();
     renderInfo();
