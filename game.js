@@ -66,6 +66,9 @@
   const HUNGER_DECAY_PER_SEC = 1 / 20;      // 20초마다 1 감소 (설계 외 임의 값)
   const FEED_GAIN = 30;
   const POOP_DAMAGE = 10;
+  const MAX_FISH = 20;                      // 어항 하나에 물고기 + 알 최대 수 (S 어항 기준)
+  const HP_REGEN_PER_SEC = 1;               // 배고픔이 충분하면 HP가 천천히 회복된다
+  const HP_REGEN_MIN_HUNGER = 50;
   const CORPSE_DAMAGE = 20;
   const CORPSE_HIT_COOLDOWN = 2000;
   const EGG_HATCH_MS = 20000;               // 설계 외 임의 값
@@ -229,7 +232,7 @@
       const tries = [toward, -toward, 2 * toward, -2 * toward];
       for (const d of tries) {
         const ny = f.y + d;
-        if (ny < 1 || ny > REST_Y) continue;
+        if (ny < 1 || ny > REST_Y - 1) continue;
         if (!fishOverlapAt(f, f.x, ny)) {
           f.y = ny;
           if (ny < h.top || ny > h.bottom) f.swimY = clamp(ny, h.top, h.bottom);
@@ -315,6 +318,14 @@
 
   /* ---------- 번식 ---------- */
   const canBreed = f => !f.dead && f.level >= BREED_LEVEL;
+
+  // 어항 정원: 살아 있는 물고기 + 아직 부화하지 않은 알
+  const fishAndEggs = () => living().length + state.items.filter(i => i.kind === "egg").length;
+  function roomForEgg() {
+    if (fishAndEggs() < MAX_FISH) return true;
+    showMsg(`어항이 가득 찼습니다 (최대 ${MAX_FISH}마리, 알 포함). 물고기를 내보내거나 기다려 주세요.`);
+    return false;
+  }
 
   // 두 부모에게서 눈·몸통·꼬리를 하나씩 물려받은 알을 두 부모 사이에 바로 낳는다
   function breed(a, b) {
@@ -527,6 +538,8 @@
 
     for (const f of living()) {
       f.hunger = Math.max(0, f.hunger - HUNGER_DECAY_PER_SEC * s);
+      // 배부른 물고기는 HP가 조금씩 회복된다. 회복이 없으면 물고기가 많을 때 배설물에 계속 맞아 결국 죽는다
+      if (f.hunger >= HP_REGEN_MIN_HUNGER) f.hp = Math.min(100, f.hp + HP_REGEN_PER_SEC * s);
       f.poopTimer -= dt;
       if (f.poopTimer <= 0) {
         f.poopTimer = rnd(8000, 20000);
@@ -714,6 +727,7 @@
   }
 
   function renderInfo() {
+    $("fishCount").textContent = `${fishAndEggs()}/${MAX_FISH}`;
     const list = $('fishList');
     const alive = new Set(state.fish.map(f => f.id));
     for (const [id, el] of infoCards) {
@@ -788,6 +802,7 @@
     if (blockedInView()) return;
     const s = SPECIES_BY_CODE.get(code);
     if (!s || !canDexEgg(s)) return;
+    if (!roomForEgg()) return;
     const egg = makeItem('egg', ri(0, COLS - 5), 1, '(EGG)', 2);
     egg.genes = { eye: s.eye, body: s.body, tail: s.tail };
     state.items.push(egg);
@@ -1052,6 +1067,7 @@
 
     $('randomEggBtn').addEventListener('click', () => {
       if (blockedInView()) return;
+      if (!roomForEgg()) return;
       // 알이 위에서 떨어지고, 바닥에 안착한 뒤 부화하면 물고기가 된다
       state.items.push(makeItem('egg', ri(0, COLS - 5), 1, '(EGG)', 2));
       save();
@@ -1098,6 +1114,7 @@
         updateBreedHint(true);
         return;
       }
+      if (!roomForEgg()) return;
       breed(picked[0], picked[1]);
       picked.forEach(f => { f.breedPick = false; });
       updateBreedHint();

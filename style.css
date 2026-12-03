@@ -218,6 +218,7 @@ body.viewMode .card:not(.dead) .lvCtl { display: flex; }
   margin-bottom: 8px;
 }
 .infoHead h2 { margin: 0; }
+.infoHead .count { font-weight: normal; color: var(--mute); margin-left: 6px; }
 .infoHead button { padding: 2px 10px; font-size: 13px; }
 
 .dex h3 { font-size: 13px; margin: 14px 0 6px; letter-spacing: 1px; }
