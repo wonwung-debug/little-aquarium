@@ -66,7 +66,7 @@
   const HUNGER_DECAY_PER_SEC = 1 / 20;      // 20초마다 1 감소 (설계 외 임의 값)
   const FEED_GAIN = 30;
   const POOP_DAMAGE = 10;
-  const MAX_FISH = 20;                      // 어항 하나에 물고기 + 알 최대 수 (S 어항 기준)
+  const MAX_FISH = 7;                       // 어항 하나에 물고기 + 알 최대 수 (S 어항 기준)
   const HP_REGEN_PER_SEC = 1;               // 배고픔이 충분하면 HP가 천천히 회복된다
   const HP_REGEN_MIN_HUNGER = 50;
   const CORPSE_DAMAGE = 20;
@@ -796,7 +796,8 @@
   }
 
   // 도감에서 알을 낳을 수 있는지: 발견한 종만, 레어·에픽은 레어 도감 해금 필요
-  const canDexEgg = s => !!meta.dex[s.code] && (s.grade === 'COMMON' || meta.rareDex);
+  // 레어 모드에 진입했거나 레어 도감을 해금했으면 발견한 레어·에픽도 가능
+  const canDexEgg = s => !!meta.dex[s.code] && (s.grade === 'COMMON' || meta.rareMode || meta.rareDex);
 
   function dexEgg(code) {
     if (blockedInView()) return;
@@ -842,11 +843,11 @@
         cell.querySelector('.dexSprite').textContent = known ? dexSprite(s) : '???';
         cell.querySelector('.dexCode').textContent = known ? s.code : '------';
         if (known) {
-          cell.title = canDexEgg(s) ? '눌러서 이 종의 알 떨어뜨리기' : '레어 도감 알 해금이 필요합니다';
+          cell.title = canDexEgg(s) ? '눌러서 이 종의 알 떨어뜨리기' : '상점에서 레어 모드 진입이 필요합니다';
           cell.classList.toggle('locked', !canDexEgg(s));
           cell.addEventListener('click', () => {
             if (canDexEgg(s)) dexEgg(s.code);
-            else showMsg('레어·에픽 종의 도감 알은 레어 도감 알 해금이 필요합니다.');
+            else showMsg('레어·에픽 종의 도감 알은 상점에서 레어 모드에 진입하면 낳을 수 있습니다.');
           });
         }
         grid.appendChild(cell);
@@ -859,7 +860,7 @@
      웹 베타는 코인 무한: 가격은 표시만 하고, 쓴 코인은 meta.spent 에 기록한다.
      실결제 상품도 베타에서는 무료로 해금된다 (iOS 단계에서 실제 결제로 교체) */
   const SHOP = [
-    { group: '해금', id: 'rareMode', name: '레어 모드 진입', price: 220, desc: '랜덤 알에서 레어 종이 30% 확률로 나옵니다.' },
+    { group: '해금', id: 'rareMode', name: '레어 모드 진입', price: 220, desc: '랜덤 알에서 레어 종이 30% 확률로 나오고, 발견한 레어·에픽 종을 도감에서 알로 낳을 수 있습니다.' },
     { group: '해금', id: 'levelSet', name: '레벨 설정 해금', price: 100, desc: '관상 모드에서 레벨을 조절할 수 있습니다. (1회 5코인)' },
     { group: '해금', id: 'tankM', name: '어항 확장 M', price: 200, desc: '24줄 어항', soon: true },
     { group: '해금', id: 'tankL', name: '어항 확장 L', price: 500, desc: '32줄 어항', soon: true },
@@ -867,7 +868,7 @@
     { group: '특수 장식', id: 'house', name: '집', price: 20, decor: true },
     { group: '특수 장식', id: 'boat', name: '돛단배', price: 25, decor: true },
     { group: '특수 장식', id: 'volcano', name: '심해 화산', price: 30, decor: true, desc: '2프레임 애니메이션' },
-    { group: '실결제', id: 'rareDex', name: '레어 도감 잠금해제', won: 3000, desc: '발견한 레어·에픽 종을 도감에서 알로 낳을 수 있습니다.' },
+    { group: '실결제', id: 'rareDex', name: '레어 도감 잠금해제', won: 3000, desc: '레어 도감 알 생성 해금 (🔧 레어 모드와 역할 조정 필요)' },
     { group: '실결제', id: 'special', name: '스페셜 모드 잠금해제', won: 5000, desc: '스페셜 물고기 7종', soon: true },
   ];
 
