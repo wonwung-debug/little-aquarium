@@ -328,9 +328,25 @@
   }
 
   // 두 부모에게서 눈·몸통·꼬리를 하나씩 물려받은 알을 두 부모 사이에 바로 낳는다
+  // 번식 결과: 부모의 눈·몸통·꼬리로 만들 수 있는 조합 중에서 고른다.
+  // 부모와 똑같은 조합은 BREED_SAME_CHANCE 확률로만 나오고, 나머지는 새로운 조합이 나온다.
+  // (부모가 부위를 많이 공유해 새 조합이 없으면 부모 조합 중에서 나온다)
+  const BREED_SAME_CHANCE = 0.1;
+  function breedGenes(a, b) {
+    const uniq = arr => [...new Set(arr)];
+    const combos = [];
+    for (const eye of uniq([a.eye, b.eye]))
+      for (const body of uniq([a.body, b.body]))
+        for (const tail of uniq([a.tail, b.tail])) combos.push({ eye, body, tail });
+    const sigOf = g => g.eye + g.body + g.tail;
+    const parents = new Set([sigOf(a), sigOf(b)]);
+    const fresh = combos.filter(g => !parents.has(sigOf(g)));
+    if (fresh.length && Math.random() >= BREED_SAME_CHANCE) return pick(fresh);
+    return pick(combos.filter(g => parents.has(sigOf(g))));
+  }
+
   function breed(a, b) {
-    const from = () => (Math.random() < 0.5 ? a : b);
-    const genes = { eye: from().eye, body: from().body, tail: from().tail };
+    const genes = breedGenes(a, b);
     const x = (a.x + fishW(a) / 2 + b.x + fishW(b) / 2) / 2 - 2;
     const y = Math.min(a.y, b.y);
     const egg = makeItem('egg', clamp(x, 0, COLS - 5), y, '(EGG)', 2);
@@ -397,7 +413,11 @@
         if (it.gone) continue;
         // 배설물이 알에 맞으면 (XXX)로 변해 일반 배설물처럼 취급
         for (const e of state.items) {
-          if (e.kind === 'egg' && !e.gone && hit(rect, { x: e.x, y: e.y, w: cellWidth(e.text) })) {
+          // 부화 직전(<O>) 알은 무적: 배설물에 맞아도 깨지지 않는다
+          // 같은 줄에서 겹치거나, 알 바로 위에 떨어져 얹히면 맞은 것으로 본다
+          const er = { x: e.x, y: e.y, w: cellWidth(e.text) };
+          const landed = { ...rect, y: rect.y + 1 };
+          if (e.kind === 'egg' && !e.gone && e.age < EGG_WARN_MS && (hit(rect, er) || hit(landed, er))) {
             e.kind = 'poop';
             e.text = '(XXX)';
             e.fall = 3;
