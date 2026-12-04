@@ -71,8 +71,8 @@
   const HP_REGEN_MIN_HUNGER = 50;
   const CORPSE_DAMAGE = 20;
   const CORPSE_HIT_COOLDOWN = 2000;
-  const EGG_HATCH_MS = 20000;               // 설계 외 임의 값
-  const EGG_WARN_MS = 16000;
+  const EGG_HATCH_MS = 10000;               // (EGG) 5초 + 부화 직전 <O> 5초
+  const EGG_WARN_MS = 5000;                 // 이 시간이 지나면 <O> (부화 직전, 무적)
   const BREED_LEVEL = 5;                    // 이 레벨 이상이면 번식 가능
   // 장식 모양 (위 줄부터). 공백 칸은 비어 있는 칸으로 취급한다
   const DECOR_LINES = {
